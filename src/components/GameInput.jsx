@@ -1,0 +1,160 @@
+import { useState, useEffect, useCallback } from 'react'
+
+const SEASONS = [
+  { value: 2026, label: '2025–26' },
+  { value: 2025, label: '2024–25' },
+  { value: 2024, label: '2023–24' },
+]
+
+const TOURNAMENTS = [
+  { value: 'runkosarja', label: 'Runkosarja' },
+  { value: 'playoffs', label: 'Pudotuspelit' },
+  { value: 'finaali', label: 'Finaali' },
+]
+
+const WEEKS = Array.from({ length: 35 }, (_, i) => i + 1)
+
+const SELECT_CLASS =
+  'bg-white border border-gray-300 text-gray-900 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 disabled:bg-gray-50 disabled:text-gray-400'
+
+function formatGame(game) {
+  const date = new Date(game.start).toLocaleDateString('fi-FI', {
+    day: 'numeric',
+    month: 'numeric',
+  })
+  const home = game.homeTeam?.teamName ?? '?'
+  const away = game.awayTeam?.teamName ?? '?'
+  return `${home} – ${away}  (${date})`
+}
+
+export default function GameInput({ onFetch, loading }) {
+  const [season, setSeason] = useState(2026)
+  const [tournament, setTournament] = useState('runkosarja')
+  const [week, setWeek] = useState(26)
+
+  const [games, setGames] = useState([])
+  const [gamesLoading, setGamesLoading] = useState(false)
+  const [gamesError, setGamesError] = useState(null)
+  const [selectedGameId, setSelectedGameId] = useState('')
+
+  const fetchWeekGames = useCallback(async (t, w, s) => {
+    setGamesLoading(true)
+    setGamesError(null)
+    setGames([])
+    setSelectedGameId('')
+    try {
+      const res = await fetch(`/api/v2/games?tournament=${t}&week=${w}&season=${s}`)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = await res.json()
+      setGames(Array.isArray(data) ? data : [])
+    } catch {
+      setGamesError('Otteluita ei löydy tälle viikolle')
+    } finally {
+      setGamesLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    fetchWeekGames(tournament, week, season)
+  }, [tournament, week, season, fetchWeekGames])
+
+  function handleGameSelect(e) {
+    const id = e.target.value
+    setSelectedGameId(id)
+    if (id) onFetch(id, season)
+  }
+
+  const gameSelectPlaceholder = gamesLoading
+    ? 'Haetaan otteluita…'
+    : gamesError
+    ? gamesError
+    : games.length === 0
+    ? 'Ei otteluita'
+    : 'Valitse ottelu'
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-6 mb-6 shadow-sm">
+      <h1 className="text-2xl font-bold text-gray-900 mb-1">🏒 Liiga-otteluanalyysi</h1>
+      <p className="text-gray-500 text-sm mb-4">
+        Valitse kausi, turnaus ja viikko nähdäksesi ottelut
+      </p>
+
+      <div className="flex gap-3 flex-wrap items-end">
+        {/* Kausi */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500 font-medium">Kausi</label>
+          <select
+            value={season}
+            onChange={(e) => setSeason(Number(e.target.value))}
+            className={SELECT_CLASS}
+          >
+            {SEASONS.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Turnaus */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500 font-medium">Turnaus</label>
+          <select
+            value={tournament}
+            onChange={(e) => setTournament(e.target.value)}
+            className={SELECT_CLASS}
+          >
+            {TOURNAMENTS.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Viikko */}
+        <div className="flex flex-col gap-1">
+          <label className="text-xs text-gray-500 font-medium">Viikko</label>
+          <select
+            value={week}
+            onChange={(e) => setWeek(Number(e.target.value))}
+            className={SELECT_CLASS}
+          >
+            {WEEKS.map((w) => (
+              <option key={w} value={w}>
+                Viikko {w}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Ottelu */}
+        <div className="flex flex-col gap-1 flex-1 min-w-[220px]">
+          <label className="text-xs text-gray-500 font-medium">
+            Ottelu
+            {gamesLoading && (
+              <span className="ml-2 text-teal-500 animate-pulse">● Haetaan…</span>
+            )}
+          </label>
+          <select
+            value={selectedGameId}
+            onChange={handleGameSelect}
+            disabled={gamesLoading || loading || games.length === 0}
+            className={SELECT_CLASS}
+          >
+            <option value="">{gameSelectPlaceholder}</option>
+            {games.map((g) => (
+              <option key={g.id} value={g.id}>
+                {formatGame(g)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {gamesError && (
+        <p className="text-red-500 text-xs mt-2">{gamesError}</p>
+      )}
+    </div>
+  )
+}
