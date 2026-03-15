@@ -1,0 +1,329 @@
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { teamShortName } from '../utils/statsHelpers'
+
+// Liiga API shot coordinate space: X 0–994, Y 0–497 (board-to-board).
+// Scale is ~16.57 px/m (30m rink = 497 units; 60m rink = 994 units).
+const SHOT_X_MAX = 994
+const SHOT_Y_MAX = 497
+
+// European rink: 60m × 30m → viewBox 200 × 100 (aspect ratio 2:1)
+const RINK_W = 200, RINK_H = 100
+
+// Goal lines at 4m from end boards: 4/60 * 200 = 13.3
+const GL = 13.3
+
+// Board-to-board mapping, then clamp so no shots appear behind the goal line.
+function toRink(shot, homeTeamId) {
+  let x = (shot.shotX / SHOT_X_MAX) * RINK_W
+  let y = (shot.shotY / SHOT_Y_MAX) * RINK_H
+
+  // Flip 180° so home always attacks RIGHT
+  const needsFlip = homeTeamId === shot.rightTeam
+  if (needsFlip) {
+    x = RINK_W - x
+    y = RINK_H - y
+  }
+
+  // Clamp X to goal lines (don't show shots behind the net)
+  x = Math.max(GL, Math.min(RINK_W - GL, x))
+
+  return { x, y }
+}
+
+function getPeriodInfo(gameTime) {
+  if (gameTime <= 1200) return { period: 1, periodTime: gameTime }
+  if (gameTime <= 2400) return { period: 2, periodTime: gameTime - 1200 }
+  if (gameTime <= 3600) return { period: 3, periodTime: gameTime - 2400 }
+  return { period: 'JA', periodTime: gameTime - 3600 }
+}
+
+function formatTime(seconds) {
+  const m = Math.floor(seconds / 60)
+  const s = String(Math.floor(seconds % 60)).padStart(2, '0')
+  return `${m}:${s}`
+}
+
+const EVENT_FI = {
+  GOAL: 'Maali',
+  GOALIE_BLOCKED: 'Torjuttu',
+  MISSED: 'Ohi',
+  PLAYER_BLOCKED: 'Blokattu',
+}
+
+const SPEEDS = [
+  { label: 'Hidas', value: 1 },
+  { label: 'Normaali', value: 6 },
+  { label: 'Nopea', value: 30 },
+]
+
+function IceRink({ homeName, awayName }) {
+  // European rink (60m × 30m) in 200×100 SVG coordinate space
+  // Goal lines: 4m from ends → 4/60*200 = 13.3
+  // Blue lines: 22.86m from ends (IIHF) → 22.86/60*200 = 76.2
+  // Face-off circles in zone: ~10m from ends → 10/60*200 = 33.3
+  return (
+    <g>
+      {/* Ice */}
+      <rect x={0} y={0} width={200} height={100} fill="#def0f7" rx={14} ry={14} />
+      <rect x={0} y={0} width={200} height={100} fill="none" stroke="#9ec8de" strokeWidth={0.5} rx={14} ry={14} />
+
+      {/* Face-off circles (zone) */}
+      {[33, 167].map(cx =>
+        [25, 75].map(cy => (
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={9} fill="none" stroke="#a8c8da" strokeWidth={0.4} />
+        ))
+      )}
+
+      {/* Center circle */}
+      <circle cx={100} cy={50} r={15} fill="none" stroke="#a8c8da" strokeWidth={0.4} />
+
+      {/* Blue lines — IIHF: 22.86m from end boards → 22.86/60*200 ≈ 76.2 */}
+      <line x1={76.2} y1={0} x2={76.2} y2={100} stroke="#4a90d9" strokeWidth={1.2} />
+      <line x1={123.8} y1={0} x2={123.8} y2={100} stroke="#4a90d9" strokeWidth={1.2} />
+
+      {/* Center line */}
+      <line x1={100} y1={0} x2={100} y2={100} stroke="#cc4040" strokeWidth={0.7} />
+
+      {/* Goal lines */}
+      <line x1={13} y1={5} x2={13} y2={95} stroke="#cc4040" strokeWidth={0.5} />
+      <line x1={187} y1={5} x2={187} y2={95} stroke="#cc4040" strokeWidth={0.5} />
+
+      {/* Creases */}
+      <path d="M 13 45 L 19 45 A 5 5 0 0 1 19 55 L 13 55 Z"
+        fill="#b8d8f0" stroke="#4a90d9" strokeWidth={0.4} />
+      <path d="M 187 45 L 181 45 A 5 5 0 0 0 181 55 L 187 55 Z"
+        fill="#b8d8f0" stroke="#4a90d9" strokeWidth={0.4} />
+
+      {/* Goals */}
+      <rect x={9} y={46.5} width={4} height={7} fill="none" stroke="#555" strokeWidth={0.6} />
+      <rect x={187} y={46.5} width={4} height={7} fill="none" stroke="#555" strokeWidth={0.6} />
+
+      {/* Center dot */}
+      <circle cx={100} cy={50} r={1} fill="#cc4040" />
+
+      {/* Team labels */}
+      <text x={6} y={8} fontSize={4} fill="#94a3b8" fontWeight="600">{awayName}</text>
+      <text x={194} y={8} fontSize={4} fill="#94a3b8" fontWeight="600" textAnchor="end">{homeName}</text>
+    </g>
+  )
+}
+
+function ShotDot({ shot, color, rinkPos, onMouseEnter, onMouseLeave }) {
+  const { x, y } = rinkPos
+  const isGoal = shot.eventType === 'GOAL'
+  const isMissed = shot.eventType === 'MISSED'
+  const isBlocked = shot.eventType === 'PLAYER_BLOCKED'
+
+  const handlers = {
+    onMouseEnter: (e) => onMouseEnter(shot, e),
+    onMouseLeave: onMouseLeave,
+    style: { cursor: 'pointer' },
+  }
+
+  if (isGoal) {
+    return (
+      <g {...handlers}>
+        <circle cx={x} cy={y} r={2.5} fill={color} stroke="white" strokeWidth={0.6} opacity={0.95} />
+        <circle cx={x} cy={y} r={4} fill="none" stroke={color} strokeWidth={0.5} opacity={0.5} />
+      </g>
+    )
+  }
+  if (isMissed) {
+    return (
+      <g {...handlers} opacity={0.55}>
+        <line x1={x - 2} y1={y - 2} x2={x + 2} y2={y + 2} stroke={color} strokeWidth={0.8} />
+        <line x1={x + 2} y1={y - 2} x2={x - 2} y2={y + 2} stroke={color} strokeWidth={0.8} />
+      </g>
+    )
+  }
+  if (isBlocked) {
+    return (
+      <rect
+        x={x - 1.8} y={y - 1.8} width={3.6} height={3.6}
+        fill="none" stroke={color} strokeWidth={0.7} opacity={0.6}
+        {...handlers}
+      />
+    )
+  }
+  // GOALIE_BLOCKED
+  return (
+    <circle cx={x} cy={y} r={2.2} fill="none" stroke={color} strokeWidth={0.7} opacity={0.75} {...handlers} />
+  )
+}
+
+export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayName, nameMap }) {
+  const maxTime = useMemo(() => {
+    const maxShot = shots.length > 0 ? Math.max(...shots.map(s => s.gameTime)) : 0
+    if (maxShot <= 1200) return 1200
+    if (maxShot <= 2400) return 2400
+    if (maxShot <= 3600) return 3600
+    return Math.ceil(maxShot / 300) * 300
+  }, [shots])
+
+  const [currentTime, setCurrentTime] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [speedIndex, setSpeedIndex] = useState(1)
+  const [tooltip, setTooltip] = useState(null)
+  const intervalRef = useRef(null)
+  const svgRef = useRef(null)
+
+  const speed = SPEEDS[speedIndex].value
+
+  useEffect(() => {
+    if (isPlaying) {
+      intervalRef.current = setInterval(() => {
+        setCurrentTime(t => {
+          if (t >= maxTime) {
+            setIsPlaying(false)
+            return maxTime
+          }
+          return t + speed
+        })
+      }, 100)
+    } else {
+      clearInterval(intervalRef.current)
+    }
+    return () => clearInterval(intervalRef.current)
+  }, [isPlaying, speed, maxTime])
+
+  const visibleShots = useMemo(
+    () => shots.filter(s => s.gameTime <= currentTime),
+    [shots, currentTime]
+  )
+
+  const { period, periodTime } = getPeriodInfo(currentTime)
+
+  function handleShotEnter(shot, e) {
+    const svgRect = svgRef.current?.getBoundingClientRect()
+    if (!svgRect) return
+    setTooltip({
+      shot,
+      x: e.clientX - svgRect.left,
+      y: e.clientY - svgRect.top,
+    })
+  }
+
+  function handleShotLeave() {
+    setTooltip(null)
+  }
+
+  const homeCount = visibleShots.filter(s => s.shootingTeamId === homeTeamId).length
+  const awayCount = visibleShots.filter(s => s.shootingTeamId === awayTeamId).length
+
+  return (
+    <div className="bg-white border border-gray-200 rounded-xl p-6 mb-6 shadow-sm">
+      <h2 className="text-lg font-bold text-gray-900 mb-4">Laukaisukartta</h2>
+
+      {/* Rink SVG — European 2:1 aspect ratio */}
+      <div className="relative w-full mb-3" ref={svgRef}>
+        <svg viewBox={`0 0 ${RINK_W} ${RINK_H}`} className="w-full" style={{ display: 'block' }}>
+          <IceRink homeName={homeName} awayName={awayName} />
+          {visibleShots.map((shot, i) => {
+            const isHome = shot.shootingTeamId === homeTeamId
+            const rinkPos = toRink(shot, homeTeamId)
+            return (
+              <ShotDot
+                key={i}
+                shot={shot}
+                rinkPos={rinkPos}
+                color={isHome ? '#0d9488' : '#f43f5e'}
+                onMouseEnter={handleShotEnter}
+                onMouseLeave={handleShotLeave}
+              />
+            )
+          })}
+        </svg>
+
+        {/* Floating tooltip */}
+        {tooltip && (() => {
+          const { shot } = tooltip
+          const { period: sp, periodTime: spt } = getPeriodInfo(shot.gameTime)
+          const shooterName = nameMap?.[shot.shooterId]
+          const isHome = shot.shootingTeamId === homeTeamId
+          return (
+            <div
+              className="absolute z-10 bg-white border border-gray-200 rounded-lg p-2 text-xs text-gray-800 shadow-md pointer-events-none"
+              style={{ left: tooltip.x + 8, top: tooltip.y - 8, maxWidth: 160 }}
+            >
+              {shooterName && (
+                <div className="font-bold text-sm leading-tight mb-0.5">{
+                  shooterName.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')
+                }</div>
+              )}
+              <div className="text-gray-500 mb-1">{isHome ? homeName : awayName}</div>
+              <div>{EVENT_FI[shot.eventType] ?? shot.eventType}</div>
+              <div className="text-gray-400 mt-0.5">
+                {typeof sp === 'number' ? `Erä ${sp}` : sp} — {formatTime(spt)}
+              </div>
+            </div>
+          )
+        })()}
+      </div>
+
+      {/* Time info + shot counts */}
+      <div className="flex items-center justify-between text-sm text-gray-600 mb-1">
+        <span className="font-medium">
+          {typeof period === 'number' ? `Erä ${period}` : period} — {formatTime(periodTime)}
+        </span>
+        <div className="flex gap-4 text-xs">
+          <span className="text-teal-600 font-medium">{homeName}: {homeCount}</span>
+          <span className="text-rose-500 font-medium">{awayName}: {awayCount}</span>
+          <span className="text-gray-400">/ {shots.length} yht.</span>
+        </div>
+      </div>
+
+      {/* Period markers on slider */}
+      <div className="relative mb-1">
+        <input
+          type="range"
+          min={0}
+          max={maxTime}
+          value={currentTime}
+          onChange={e => setCurrentTime(Number(e.target.value))}
+          className="w-full accent-teal-600"
+        />
+        <div className="flex justify-between text-[10px] text-gray-400 mt-0.5 px-0.5">
+          <span>0:00</span>
+          {maxTime >= 1200 && <span style={{ position: 'absolute', left: `${(1200 / maxTime) * 100}%` }}>E2</span>}
+          {maxTime >= 2400 && <span style={{ position: 'absolute', left: `${(2400 / maxTime) * 100}%` }}>E3</span>}
+          {maxTime >= 3600 && <span style={{ position: 'absolute', left: `${(3600 / maxTime) * 100}%` }}>JA</span>}
+          <span>{formatTime(maxTime)}</span>
+        </div>
+      </div>
+
+      {/* Controls */}
+      <div className="flex items-center gap-2 mt-3">
+        <button
+          onClick={() => setIsPlaying(p => !p)}
+          className="px-4 py-1.5 rounded-lg bg-teal-600 text-white text-sm font-medium hover:bg-teal-700 transition-colors"
+        >
+          {isPlaying ? '⏸ Tauko' : '▶ Toista'}
+        </button>
+        <button
+          onClick={() => { setCurrentTime(0); setIsPlaying(false) }}
+          className="px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-sm hover:bg-gray-200 transition-colors"
+        >
+          ↺
+        </button>
+        <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+          {SPEEDS.map((s, i) => (
+            <button
+              key={s.label}
+              onClick={() => setSpeedIndex(i)}
+              className={`px-3 py-1.5 transition-colors ${speedIndex === i ? 'bg-teal-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-x-5 gap-y-1 mt-3 text-xs text-gray-500">
+        <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-teal-500 mr-1 align-middle" />{homeName}</span>
+        <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 mr-1 align-middle" />{awayName}</span>
+        <span>● Maali &nbsp;○ Torjuttu &nbsp;× Ohi &nbsp;□ Blokattu</span>
+      </div>
+    </div>
+  )
+}

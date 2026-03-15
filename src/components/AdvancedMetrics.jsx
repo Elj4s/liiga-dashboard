@@ -53,7 +53,13 @@ export default function AdvancedMetrics({ home, away }) {
     .filter((p) => p.timeofice > 0)
     .sort((a, b) => b.timeofice - a.timeofice)
     .slice(0, 14)
-    .map((p) => ({ name: p.label, value: +(p.timeofice / 60).toFixed(1), team: p.team }))
+    .map((p) => ({
+      name: p.label,
+      playerName: p.name ? p.name.split(' ').map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ') : p.label,
+      value: +(p.timeofice / 60).toFixed(1),
+      timeRaw: p.timeofice,
+      team: p.team,
+    }))
 
   const tooltipStyle = { background: 'white', border: '1px solid #e5e7eb', color: '#111827', borderRadius: '8px' }
 
@@ -180,8 +186,19 @@ export default function AdvancedMetrics({ home, away }) {
               <XAxis dataKey="name" tick={{ fill: '#6b7280', fontSize: 11 }} angle={-45} textAnchor="end" />
               <YAxis tick={{ fill: '#6b7280', fontSize: 11 }} unit=" min" />
               <Tooltip
-                contentStyle={tooltipStyle}
-                formatter={(v) => [`${v} min`, 'Jääaika']}
+                content={({ active, payload }) => {
+                  if (active && payload?.length) {
+                    const d = payload[0]?.payload
+                    return (
+                      <div className="bg-white border border-gray-200 rounded-lg p-2 text-xs text-gray-800 shadow-sm">
+                        <div className="font-bold">{d?.playerName} ({d?.name})</div>
+                        <div className="text-gray-500 text-[10px] mb-1">{d?.team === 'home' ? homeName : awayName}</div>
+                        <div>Jääaika: {Math.floor(d?.timeRaw / 60)}:{String(d?.timeRaw % 60).padStart(2, '0')} min</div>
+                      </div>
+                    )
+                  }
+                  return null
+                }}
               />
               <Bar dataKey="value" radius={[3, 3, 0, 0]}>
                 {toiPlayers.map((entry, i) => (

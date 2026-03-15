@@ -18,15 +18,19 @@ export function useGameData() {
     setData(null)
 
     try {
-      const [statsRes, gameRes] = await Promise.all([
+      const [statsRes, gameRes, shotRes] = await Promise.all([
         fetch(`/api/v2/games/stats/${year}/${gameId}`),
         fetch(`/api/v2/games/${year}/${gameId}`),
+        fetch(`/api/v2/shotmap/${year}/${gameId}`),
       ])
       if (!statsRes.ok) {
         throw new Error(`Ottelua ${gameId} ei löydy (HTTP ${statsRes.status})`)
       }
       const raw = await statsRes.json()
       const gameData = gameRes.ok ? await gameRes.json() : null
+      const shots = shotRes.ok
+        ? (await shotRes.json()).sort((a, b) => a.gameTime - b.gameTime)
+        : []
 
       // Build playerId -> name map from game endpoint
       const nameMap = {}
@@ -57,6 +61,8 @@ export function useGameData() {
           goalies: enrichWithNames(aggregateGoalieStats(awayPeriods)),
           totals: getTeamTotals(awayPeriods),
         },
+        shots,
+        nameMap,
         gameId,
         year,
       })
