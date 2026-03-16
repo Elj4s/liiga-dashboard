@@ -6,7 +6,7 @@ import {
   getTeamTotals,
 } from '../utils/statsHelpers'
 
-const API_BASE = ''
+const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
 
 export function useGameData() {
   const [data, setData] = useState(null)
