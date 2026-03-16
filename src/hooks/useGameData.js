@@ -6,6 +6,8 @@ import {
   getTeamTotals,
 } from '../utils/statsHelpers'
 
+const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
+
 export function useGameData() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -19,9 +21,9 @@ export function useGameData() {
 
     try {
       const [statsRes, gameRes, shotRes] = await Promise.all([
-        fetch(`/api/v2/games/stats/${year}/${gameId}`),
-        fetch(`/api/v2/games/${year}/${gameId}`),
-        fetch(`/api/v2/shotmap/${year}/${gameId}`),
+        fetch(`${API_BASE}/api/v2/games/stats/${year}/${gameId}`),
+        fetch(`${API_BASE}/api/v2/games/${year}/${gameId}`),
+        fetch(`${API_BASE}/api/v2/shotmap/${year}/${gameId}`),
       ])
       if (!statsRes.ok) {
         throw new Error(`Ottelua ${gameId} ei löydy (HTTP ${statsRes.status})`)

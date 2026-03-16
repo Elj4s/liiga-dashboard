@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 
+const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
+
 const SEASONS = [
   { value: 2026, label: '2025–26' },
   { value: 2025, label: '2024–25' },
@@ -43,7 +45,7 @@ export default function GameInput({ onFetch, loading }) {
     setGames([])
     setSelectedGameId('')
     try {
-      const res = await fetch(`/api/v2/games?tournament=${t}&week=${w}&season=${s}`)
+      const res = await fetch(`${API_BASE}/api/v2/games?tournament=${t}&week=${w}&season=${s}`)
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const data = await res.json()
       setGames(Array.isArray(data) ? data : [])
