@@ -1,10 +1,19 @@
+import { useState } from 'react'
 import './index.css'
 import { useGameData } from './hooks/useGameData'
 import GameInput from './components/GameInput'
 import GameDashboard from './components/GameDashboard'
+import Login from './components/Login'
 
 export default function App() {
+  const [authenticated, setAuthenticated] = useState(
+    () => sessionStorage.getItem('authenticated') === 'true'
+  )
   const { data, loading, error, fetchGame } = useGameData()
+
+  if (!authenticated) {
+    return <Login onLogin={() => setAuthenticated(true)} />
+  }
 
   return (
     <div className="min-h-screen bg-slate-100 text-gray-900">
