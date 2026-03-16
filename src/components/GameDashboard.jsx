@@ -7,7 +7,7 @@ import PowerPlayStats from './PowerPlayStats'
 import ShotMap from './ShotMap'
 import { teamShortName } from '../utils/statsHelpers'
 
-export default function GameDashboard({ data, isLive, toggleLive, lastUpdated }) {
+export default function GameDashboard({ data, isLive, lastUpdated }) {
   const homeTeamId = data.home.totals.teamId
     ? Number(data.home.totals.teamId.split(':')[0])
     : null
@@ -21,32 +21,24 @@ export default function GameDashboard({ data, isLive, toggleLive, lastUpdated })
     <div>
       <GameHeader data={data} />
 
-      {/* Live mode toggle */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 mb-6 shadow-sm flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={toggleLive}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              isLive
-                ? 'bg-red-500 text-white hover:bg-red-600'
-                : 'bg-teal-600 text-white hover:bg-teal-700'
-            }`}
-          >
-            {isLive ? '⏹ Lopeta live-seuranta' : '● Aloita live-seuranta'}
-          </button>
-          {isLive && (
+      {/* Live indicator — shown automatically when game is in progress */}
+      {(isLive || lastUpdated) && (
+        <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 mb-6 shadow-sm flex items-center justify-between">
+          {isLive ? (
             <span className="flex items-center gap-1.5 text-sm text-red-500 font-medium">
               <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse" />
               Live — päivittyy 20s välein
             </span>
+          ) : (
+            <span className="text-sm text-gray-400">Ottelu päättynyt</span>
+          )}
+          {lastUpdated && (
+            <span className="text-xs text-gray-400">
+              Päivitetty: {lastUpdated.toLocaleTimeString('fi-FI')}
+            </span>
           )}
         </div>
-        {lastUpdated && (
-          <span className="text-xs text-gray-400">
-            Päivitetty: {lastUpdated.toLocaleTimeString('fi-FI')}
-          </span>
-        )}
-      </div>
+      )}
 
       <div className="space-y-0">
         <PeriodBreakdown home={data.home} away={data.away} />

@@ -114,6 +114,7 @@ export function useGameData() {
   const prevShotsRef = useRef([])
   const enrichedShotsRef = useRef([])
   const currentGameRef = useRef({ gameId: null, year: null })
+  const pollCountRef = useRef(0)
 
   const fetchGame = useCallback(async (gameId, year = 2026) => {
     if (!gameId) return
@@ -150,6 +151,7 @@ export function useGameData() {
       // Initialize xG tracking with first snapshot
       prevPlayerXGRef.current = buildPlayerXGMap(homePeriods, awayPeriods)
       prevShotsRef.current = shots
+      pollCountRef.current = 0
 
       // Try remote xG data (from Deno worker) first, then localStorage fallback
       const remoteXG = await loadRemoteXG(year, gameId)
@@ -162,6 +164,10 @@ export function useGameData() {
 
       setData(processData(raw, enrichedShots, nameMap, gameId, year))
       setLastUpdated(new Date())
+
+      // Auto-start live mode if game is in progress
+      const gameIsLive = gameData?.started === true && gameData?.ended === false
+      setIsLive(gameIsLive)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -195,13 +201,20 @@ export function useGameData() {
       const currentPlayerXG = buildPlayerXGMap(homePeriods, awayPeriods)
 
       // Enrich new shots with xG by diffing against previous snapshot
-      const enrichedShots = enrichShotsWithXG(
+      let enrichedShots = enrichShotsWithXG(
         enrichedShotsRef.current,
         prevPlayerXGRef.current,
         currentPlayerXG,
         prevShotsRef.current,
         shots
       )
+
+      // Every 6 polls (~2 min) also refresh remote xG to pick up worker data
+      pollCountRef.current += 1
+      if (pollCountRef.current % 6 === 0) {
+        const remoteXG = await loadRemoteXG(year, gameId)
+        if (remoteXG) enrichedShots = applySavedXG(enrichedShots, remoteXG)
+      }
 
       // Update refs for next poll
       prevPlayerXGRef.current = currentPlayerXG
@@ -213,6 +226,11 @@ export function useGameData() {
 
       setData(processData(raw, enrichedShots, nameMap, gameId, year))
       setLastUpdated(new Date())
+
+      // Auto-stop when game ends
+      if (gameData?.ended === true) {
+        setIsLive(false)
+      }
     } catch {
       // Silently ignore poll errors — will retry next interval
     }
@@ -228,9 +246,5 @@ export function useGameData() {
     return () => clearInterval(pollRef.current)
   }, [isLive, pollGame])
 
-  const toggleLive = useCallback(() => {
-    setIsLive(prev => !prev)
-  }, [])
-
-  return { data, loading, error, fetchGame, isLive, toggleLive, lastUpdated }
+  return { data, loading, error, fetchGame, isLive, lastUpdated }
 }
