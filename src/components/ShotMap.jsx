@@ -300,7 +300,18 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
               <div className="text-gray-500 mb-1">{isHome ? homeName : awayName}</div>
               <div>{EVENT_FI[shot.eventType] ?? shot.eventType}</div>
               {shot.xG != null && (
-                <div className="text-teal-600 font-semibold mt-0.5">xG: {shot.xG.toFixed(2)}</div>
+                <div className="mt-0.5">
+                  <span className="text-teal-600 font-semibold">xG: {shot.xG.toFixed(2)}</span>
+                  {shot.xGConfidence != null && (
+                    <span className={`ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded ${
+                      shot.xGConfidence >= 1 ? 'bg-green-100 text-green-700' :
+                      shot.xGConfidence >= 0.5 ? 'bg-yellow-100 text-yellow-700' :
+                      'bg-red-100 text-red-700'
+                    }`}>
+                      {Math.round(shot.xGConfidence * 100)}% varma
+                    </span>
+                  )}
+                </div>
               )}
               <div className="text-gray-400 mt-0.5">
                 {typeof sp === 'number' ? `Erä ${sp}` : sp} — {formatTime(spt)}

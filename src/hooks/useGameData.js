@@ -18,11 +18,14 @@ function storageKey(year, gameId) {
 }
 
 function saveXGToStorage(year, gameId, shots) {
-  // Only save shots that have xG values
+  // Save shots that have xG values, including confidence
   const xgData = {}
   for (const s of shots) {
     if (s.xG != null) {
-      xgData[`${s.shooterId}:${s.gameTime}`] = s.xG
+      xgData[`${s.shooterId}:${s.gameTime}`] = {
+        xG: s.xG,
+        confidence: s.xGConfidence ?? null,
+      }
     }
   }
   if (Object.keys(xgData).length === 0) return
@@ -46,11 +49,18 @@ function applySavedXG(shots, savedXG) {
   if (!savedXG) return shots
   return shots.map(s => {
     const key = `${s.shooterId}:${s.gameTime}`
-    return savedXG[key] != null ? { ...s, xG: savedXG[key] } : s
+    const saved = savedXG[key]
+    if (saved == null) return s
+    // Support both new format { xG, confidence } and legacy format (plain number)
+    if (typeof saved === 'object') {
+      return { ...s, xG: saved.xG, xGConfidence: saved.confidence ?? null }
+    }
+    return { ...s, xG: saved }
   })
 }
 
 // Fetch remote xG data pushed by the Deno worker to GitHub Pages
+// Returns map in { key: { xG, confidence } } format (or legacy { key: number })
 async function loadRemoteXG(year, gameId) {
   if (import.meta.env.DEV) return null
   try {

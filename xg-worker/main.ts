@@ -74,17 +74,24 @@ function buildPlayerXGMap(homePeriods: Period[], awayPeriods: Period[]): Record<
   return map;
 }
 
+interface XGResult {
+  xgMap: Record<string, number>;
+  confidenceMap: Record<string, number>;
+}
+
 function enrichShotsWithXG(
   prevXGMap: Record<string, number>,
+  prevConfidenceMap: Record<string, number>,
   prevPlayerXG: Record<number, number>,
   currentPlayerXG: Record<number, number>,
   prevShots: Shot[],
   currentShots: Shot[],
-): Record<string, number> {
+): XGResult {
   const prevKeys = new Set(prevShots.map((s) => `${s.shooterId}:${s.gameTime}`));
 
   // Carry over already-computed values
   const shotXGMap: Record<string, number> = { ...prevXGMap };
+  const confidenceMap: Record<string, number> = { ...prevConfidenceMap };
 
   // Group new shots by shooter
   const newByShooter: Record<number, string[]> = {};
@@ -96,7 +103,7 @@ function enrichShotsWithXG(
     }
   }
 
-  // Compute per-shot xG from player delta
+  // Compute per-shot xG from player delta, plus confidence (1/batchSize)
   for (const [playerIdStr, keys] of Object.entries(newByShooter)) {
     const playerId = Number(playerIdStr);
     const prev = prevPlayerXG[playerId] || 0;
@@ -104,13 +111,15 @@ function enrichShotsWithXG(
     const delta = curr - prev;
     if (delta > 0 && keys.length > 0) {
       const perShot = delta / keys.length;
+      const confidence = 1 / keys.length;
       for (const key of keys) {
         shotXGMap[key] = perShot;
+        confidenceMap[key] = confidence;
       }
     }
   }
 
-  return shotXGMap;
+  return { xgMap: shotXGMap, confidenceMap };
 }
 
 // ---------------------------------------------------------------------------
@@ -163,13 +172,15 @@ async function pollGame(gameId: number): Promise<boolean> {
   const prevShotsEntry = await kv.get<Shot[]>(["prev-shots", SEASON, gameId]);
   const prevPlayerXGEntry = await kv.get<Record<number, number>>(["prev-xg", SEASON, gameId]);
   const prevXGMapEntry = await kv.get<Record<string, number>>(["xg-map", SEASON, gameId]);
+  const prevConfidenceEntry = await kv.get<Record<string, number>>(["confidence-map", SEASON, gameId]);
 
   const prevShots = prevShotsEntry.value || [];
   const prevPlayerXG = prevPlayerXGEntry.value || {};
   const prevXGMap = prevXGMapEntry.value || {};
+  const prevConfidenceMap = prevConfidenceEntry.value || {};
 
-  // Compute enriched xG map
-  const xgMap = enrichShotsWithXG(prevXGMap, prevPlayerXG, currentPlayerXG, prevShots, shots);
+  // Compute enriched xG map with confidence
+  const { xgMap, confidenceMap } = enrichShotsWithXG(prevXGMap, prevConfidenceMap, prevPlayerXG, currentPlayerXG, prevShots, shots);
 
   // Check if anything changed
   const hasNewData = Object.keys(xgMap).length > Object.keys(prevXGMap).length;
@@ -179,6 +190,7 @@ async function pollGame(gameId: number): Promise<boolean> {
     .set(["prev-shots", SEASON, gameId], shots)
     .set(["prev-xg", SEASON, gameId], currentPlayerXG)
     .set(["xg-map", SEASON, gameId], xgMap)
+    .set(["confidence-map", SEASON, gameId], confidenceMap)
     .commit();
 
   if (hasNewData) {
@@ -199,15 +211,23 @@ async function pushToGitHub(gameId: number): Promise<boolean> {
   }
 
   const xgMapEntry = await kv.get<Record<string, number>>(["xg-map", SEASON, gameId]);
+  const confidenceEntry = await kv.get<Record<string, number>>(["confidence-map", SEASON, gameId]);
   const xgMap = xgMapEntry.value;
+  const confidenceMap = confidenceEntry.value || {};
   if (!xgMap || Object.keys(xgMap).length === 0) return false;
+
+  // Build combined map: { "shooterId:gameTime": { xG, confidence } }
+  const shotsData: Record<string, { xG: number; confidence: number | null }> = {};
+  for (const [key, xG] of Object.entries(xgMap)) {
+    shotsData[key] = { xG, confidence: confidenceMap[key] ?? null };
+  }
 
   const filePath = `data/xg/${SEASON}/${gameId}.json`;
   const content = JSON.stringify({
     lastUpdated: new Date().toISOString(),
     gameId,
     season: SEASON,
-    shots: xgMap,
+    shots: shotsData,
   }, null, 2);
 
   const contentBase64 = btoa(unescape(encodeURIComponent(content)));
@@ -359,6 +379,7 @@ Deno.serve({ port: 8000 }, async (req: Request) => {
       return new Response("Invalid game ID", { status: 400 });
     }
     const entry = await kv.get<Record<string, number>>(["xg-map", SEASON, gameId]);
+    const confEntry = await kv.get<Record<string, number>>(["confidence-map", SEASON, gameId]);
     if (!entry.value) {
       return new Response("No data", { status: 404 });
     }
@@ -366,6 +387,7 @@ Deno.serve({ port: 8000 }, async (req: Request) => {
       gameId,
       season: SEASON,
       shots: entry.value,
+      confidence: confEntry.value || {},
     }, null, 2), {
       headers: {
         "Content-Type": "application/json",

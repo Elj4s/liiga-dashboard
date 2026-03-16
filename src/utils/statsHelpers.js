@@ -227,25 +227,39 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
     }
   }
 
-  // Compute per-shot xG from player delta
+  // Compute per-shot xG from player delta, plus confidence (1/batchSize)
   const shotXGMap = { ...enrichedMap }
+  // Carry over existing confidence values
+  const confidenceMap = {}
+  for (const s of alreadyEnriched) {
+    if (s.xGConfidence != null) {
+      confidenceMap[`${s.shooterId}:${s.gameTime}`] = s.xGConfidence
+    }
+  }
+
   for (const [playerId, keys] of Object.entries(newByShooter)) {
     const prev = prevPlayerXG[playerId] || 0
     const curr = currentPlayerXG[playerId] || 0
     const delta = curr - prev
     if (delta > 0 && keys.length > 0) {
       const perShot = delta / keys.length
+      const confidence = 1 / keys.length
       for (const key of keys) {
         shotXGMap[key] = perShot
+        confidenceMap[key] = confidence
       }
     }
   }
 
   // Return enriched shots
-  return currentShots.map(s => ({
-    ...s,
-    xG: shotXGMap[`${s.shooterId}:${s.gameTime}`] ?? null,
-  }))
+  return currentShots.map(s => {
+    const key = `${s.shooterId}:${s.gameTime}`
+    return {
+      ...s,
+      xG: shotXGMap[key] ?? null,
+      xGConfidence: confidenceMap[key] ?? null,
+    }
+  })
 }
 
 export function teamShortName(teamId) {
