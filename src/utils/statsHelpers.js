@@ -187,6 +187,67 @@ export function formatTOI(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+// Build a { playerId: totalExpectedGoalsPlayer } map from raw period arrays
+export function buildPlayerXGMap(homePeriods, awayPeriods) {
+  const map = {}
+  for (const period of [...homePeriods, ...awayPeriods]) {
+    for (const ps of period.periodPlayerStats || []) {
+      map[ps.playerId] = (map[ps.playerId] || 0) + (ps.expectedGoalsPlayer || 0)
+    }
+  }
+  return map
+}
+
+// Enrich shots with per-shot xG by diffing consecutive API snapshots.
+// - alreadyEnriched: shots from previous polls that already have xG
+// - prevPlayerXG / currentPlayerXG: output of buildPlayerXGMap before/after
+// - prevShots / currentShots: raw shot arrays from the shotmap endpoint
+// Returns the full currentShots array with xG fields where computable.
+export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG, prevShots, currentShots) {
+  // Build a set of known shot keys from previous snapshot
+  const prevKeys = new Set(prevShots.map(s => `${s.shooterId}:${s.gameTime}`))
+
+  // Index already-enriched shots by key for carry-over
+  const enrichedMap = {}
+  for (const s of alreadyEnriched) {
+    if (s.xG != null) {
+      enrichedMap[`${s.shooterId}:${s.gameTime}`] = s.xG
+    }
+  }
+
+  // Find new shots grouped by shooter
+  const newByShooter = {}
+  const newShotKeys = []
+  for (const shot of currentShots) {
+    const key = `${shot.shooterId}:${shot.gameTime}`
+    if (!prevKeys.has(key) && enrichedMap[key] == null) {
+      if (!newByShooter[shot.shooterId]) newByShooter[shot.shooterId] = []
+      newByShooter[shot.shooterId].push(key)
+      newShotKeys.push(key)
+    }
+  }
+
+  // Compute per-shot xG from player delta
+  const shotXGMap = { ...enrichedMap }
+  for (const [playerId, keys] of Object.entries(newByShooter)) {
+    const prev = prevPlayerXG[playerId] || 0
+    const curr = currentPlayerXG[playerId] || 0
+    const delta = curr - prev
+    if (delta > 0 && keys.length > 0) {
+      const perShot = delta / keys.length
+      for (const key of keys) {
+        shotXGMap[key] = perShot
+      }
+    }
+  }
+
+  // Return enriched shots
+  return currentShots.map(s => ({
+    ...s,
+    xG: shotXGMap[`${s.shooterId}:${s.gameTime}`] ?? null,
+  }))
+}
+
 export function teamShortName(teamId) {
   if (!teamId) return '?'
   const parts = teamId.split(':')

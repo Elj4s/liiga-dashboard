@@ -9,7 +9,7 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(
     () => sessionStorage.getItem('authenticated') === 'true'
   )
-  const { data, loading, error, fetchGame } = useGameData()
+  const { data, loading, error, fetchGame, isLive, toggleLive, lastUpdated } = useGameData()
 
   if (!authenticated) {
     return <Login onLogin={() => setAuthenticated(true)} />
@@ -32,7 +32,7 @@ export default function App() {
           </div>
         )}
 
-        {data && !loading && <GameDashboard data={data} />}
+        {data && !loading && <GameDashboard data={data} isLive={isLive} toggleLive={toggleLive} lastUpdated={lastUpdated} />}
 
         {!data && !loading && !error && (
           <div className="text-center py-20 text-gray-400">

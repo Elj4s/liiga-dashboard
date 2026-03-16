@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { teamShortName } from '../utils/statsHelpers'
 
 // Liiga API shot coordinate space: X 0–994, Y 0–497 (board-to-board).
 // Scale is ~16.57 px/m (30m rink = 497 units; 60m rink = 994 units).
@@ -108,6 +107,14 @@ function IceRink({ homeName, awayName }) {
   )
 }
 
+// Scale shot radius by xG value (if available)
+function xgRadius(xG, base) {
+  if (xG == null) return base
+  // Map xG 0..0.5+ to radius multiplier 0.8..2.2
+  const scale = 0.8 + Math.min(xG, 0.5) * 2.8
+  return base * scale
+}
+
 function ShotDot({ shot, color, rinkPos, onMouseEnter, onMouseLeave }) {
   const { x, y } = rinkPos
   const isGoal = shot.eventType === 'GOAL'
@@ -121,33 +128,37 @@ function ShotDot({ shot, color, rinkPos, onMouseEnter, onMouseLeave }) {
   }
 
   if (isGoal) {
+    const r = xgRadius(shot.xG, 2.5)
     return (
       <g {...handlers}>
-        <circle cx={x} cy={y} r={2.5} fill={color} stroke="white" strokeWidth={0.6} opacity={0.95} />
-        <circle cx={x} cy={y} r={4} fill="none" stroke={color} strokeWidth={0.5} opacity={0.5} />
+        <circle cx={x} cy={y} r={r} fill={color} stroke="white" strokeWidth={0.6} opacity={0.95} />
+        <circle cx={x} cy={y} r={r + 1.5} fill="none" stroke={color} strokeWidth={0.5} opacity={0.5} />
       </g>
     )
   }
   if (isMissed) {
+    const s = xgRadius(shot.xG, 2)
     return (
       <g {...handlers} opacity={0.55}>
-        <line x1={x - 2} y1={y - 2} x2={x + 2} y2={y + 2} stroke={color} strokeWidth={0.8} />
-        <line x1={x + 2} y1={y - 2} x2={x - 2} y2={y + 2} stroke={color} strokeWidth={0.8} />
+        <line x1={x - s} y1={y - s} x2={x + s} y2={y + s} stroke={color} strokeWidth={0.8} />
+        <line x1={x + s} y1={y - s} x2={x - s} y2={y + s} stroke={color} strokeWidth={0.8} />
       </g>
     )
   }
   if (isBlocked) {
+    const s = xgRadius(shot.xG, 1.8)
     return (
       <rect
-        x={x - 1.8} y={y - 1.8} width={3.6} height={3.6}
+        x={x - s} y={y - s} width={s * 2} height={s * 2}
         fill="none" stroke={color} strokeWidth={0.7} opacity={0.6}
         {...handlers}
       />
     )
   }
   // GOALIE_BLOCKED
+  const r = xgRadius(shot.xG, 2.2)
   return (
-    <circle cx={x} cy={y} r={2.2} fill="none" stroke={color} strokeWidth={0.7} opacity={0.75} {...handlers} />
+    <circle cx={x} cy={y} r={r} fill="none" stroke={color} strokeWidth={0.7} opacity={0.75} {...handlers} />
   )
 }
 
@@ -198,7 +209,6 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
 
   useEffect(() => {
     if (isPlaying) {
-      const sliderMin = selectedPeriod ? PERIOD_RANGES[selectedPeriod][0] : 0
       const sliderMax = selectedPeriod ? Math.min(PERIOD_RANGES[selectedPeriod][1], maxTime) : maxTime
       intervalRef.current = setInterval(() => {
         setCurrentTime(t => {
@@ -239,8 +249,13 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
     setTooltip(null)
   }
 
-  const homeCount = visibleShots.filter(s => s.shootingTeamId === homeTeamId).length
-  const awayCount = visibleShots.filter(s => s.shootingTeamId === awayTeamId).length
+  const homeVisible = visibleShots.filter(s => s.shootingTeamId === homeTeamId)
+  const awayVisible = visibleShots.filter(s => s.shootingTeamId === awayTeamId)
+  const homeCount = homeVisible.length
+  const awayCount = awayVisible.length
+  const homeXG = homeVisible.reduce((sum, s) => sum + (s.xG || 0), 0)
+  const awayXG = awayVisible.reduce((sum, s) => sum + (s.xG || 0), 0)
+  const hasAnyXG = visibleShots.some(s => s.xG != null)
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-6 mb-6 shadow-sm">
@@ -284,6 +299,9 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
               )}
               <div className="text-gray-500 mb-1">{isHome ? homeName : awayName}</div>
               <div>{EVENT_FI[shot.eventType] ?? shot.eventType}</div>
+              {shot.xG != null && (
+                <div className="text-teal-600 font-semibold mt-0.5">xG: {shot.xG.toFixed(2)}</div>
+              )}
               <div className="text-gray-400 mt-0.5">
                 {typeof sp === 'number' ? `Erä ${sp}` : sp} — {formatTime(spt)}
               </div>
@@ -320,8 +338,8 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
           {typeof period === 'number' ? `Erä ${period}` : period} — {formatTime(periodTime)}
         </span>
         <div className="flex gap-4 text-xs">
-          <span className="text-teal-600 font-medium">{homeName}: {homeCount}</span>
-          <span className="text-rose-500 font-medium">{awayName}: {awayCount}</span>
+          <span className="text-teal-600 font-medium">{homeName}: {homeCount}{hasAnyXG ? ` (xG ${homeXG.toFixed(2)})` : ''}</span>
+          <span className="text-rose-500 font-medium">{awayName}: {awayCount}{hasAnyXG ? ` (xG ${awayXG.toFixed(2)})` : ''}</span>
           <span className="text-gray-400">/ {selectedPeriod ? visibleShots.length : shots.length} yht.</span>
         </div>
       </div>
