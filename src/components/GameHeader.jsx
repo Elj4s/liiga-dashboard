@@ -53,34 +53,65 @@ export default function GameHeader({ data }) {
         </div>
       </div>
 
+      {/* xG bar — Liiga-style */}
+      <XGBar home={home.totals.xG} away={away.totals.xG} />
+
       {/* Quick stats bar */}
-      <div className="grid grid-cols-3 gap-4 mt-6 pt-4 border-t border-gray-100">
+      <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-gray-100">
         <StatRow label="Laukaukset" home={home.totals.shots} away={away.totals.shots} />
-        <StatRow label="Jääajat (min)" home={home.totals.penaltyMinutes} away={away.totals.penaltyMinutes} invert />
+        <StatRow label="Jäähyminuutit" home={home.totals.penaltyMinutes} away={away.totals.penaltyMinutes} invert />
         <StatRow label="Faceoff-voitot" home={home.totals.faceOffWins} away={away.totals.faceOffWins} />
       </div>
     </div>
   )
 }
 
-function StatRow({ label, home, away, invert }) {
+function XGBar({ home, away }) {
+  const total = home + away
+  const homePct = total > 0 ? (home / total) * 100 : 50
+
+  return (
+    <div className="mt-5">
+      <div className="flex items-center gap-3">
+        <span className="text-lg font-bold text-gray-900 w-14 text-right tabular-nums">{home.toFixed(2)}</span>
+        <div className="flex-1 relative">
+          <div className="flex h-6 rounded-full overflow-hidden bg-gray-200">
+            <div
+              className="bg-teal-500 transition-all duration-500"
+              style={{ width: `${homePct}%` }}
+            />
+            <div
+              className="bg-rose-400 transition-all duration-500"
+              style={{ width: `${100 - homePct}%` }}
+            />
+          </div>
+          <span className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white drop-shadow">xG</span>
+        </div>
+        <span className="text-lg font-bold text-gray-900 w-14 tabular-nums">{away.toFixed(2)}</span>
+      </div>
+    </div>
+  )
+}
+
+function StatRow({ label, home, away, invert, decimals }) {
   const total = home + away
   const homePct = total > 0 ? (home / total) * 100 : 50
   const isHomeBetter = invert ? home < away : home > away
   const isAwayBetter = invert ? away < home : away > home
+  const fmt = (v) => decimals != null ? v.toFixed(decimals) : v
 
   return (
     <div>
       <div className="text-xs text-gray-500 text-center mb-1 font-medium">{label}</div>
       <div className="flex items-center gap-2">
-        <span className={`text-sm font-semibold w-6 text-right ${isHomeBetter ? 'text-emerald-600' : 'text-gray-500'}`}>{home}</span>
+        <span className={`text-sm font-semibold w-10 text-right ${isHomeBetter ? 'text-emerald-600' : 'text-gray-500'}`}>{fmt(home)}</span>
         <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
           <div
             className="h-full bg-teal-500 rounded-full"
             style={{ width: `${homePct}%` }}
           />
         </div>
-        <span className={`text-sm font-semibold w-6 ${isAwayBetter ? 'text-emerald-600' : 'text-gray-500'}`}>{away}</span>
+        <span className={`text-sm font-semibold w-10 ${isAwayBetter ? 'text-emerald-600' : 'text-gray-500'}`}>{fmt(away)}</span>
       </div>
     </div>
   )

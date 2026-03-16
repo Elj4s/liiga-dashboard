@@ -132,6 +132,14 @@ export function aggregateGoalieStats(periods) {
   }))
 }
 
+// Sum expectedGoalsPlayer across all players in a period
+function periodXG(period) {
+  return (period.periodPlayerStats || []).reduce(
+    (sum, ps) => sum + (ps.expectedGoalsPlayer || 0),
+    0
+  )
+}
+
 // Get team summary per period for charts
 export function getPeriodSummaries(periods) {
   return periods.map((period) => ({
@@ -144,6 +152,7 @@ export function getPeriodSummaries(periods) {
     powerPlayGoals: period.powerPlayGoals || 0,
     shortHandedGoalsAgainst: period.shortHandedGoalsAgainst || 0,
     totalDistanceTravelled: period.totalDistanceTravelled || 0,
+    xG: periodXG(period),
   }))
 }
 
@@ -160,12 +169,14 @@ export function getTeamTotals(periods) {
       powerPlayInstances: acc.powerPlayInstances + (period.powerPlayInstances?.length || 0),
       shortHandedGoalsAgainst: acc.shortHandedGoalsAgainst + (period.shortHandedGoalsAgainst || 0),
       shortHandedInstances: acc.shortHandedInstances + (period.shortHandedInstances?.length || 0),
+      xG: acc.xG + periodXG(period),
     }),
     {
       teamId: periods[0]?.teamId || '',
       goals: 0, shots: 0, penaltyMinutes: 0, faceOffWins: 0,
       powerPlayGoals: 0, powerPlayInstances: 0,
       shortHandedGoalsAgainst: 0, shortHandedInstances: 0,
+      xG: 0,
     }
   )
 }

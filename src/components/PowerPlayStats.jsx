@@ -85,7 +85,7 @@ export default function PowerPlayStats({ home, away }) {
               <th className="text-center py-2 px-3">AV-tilanteet</th>
               <th className="text-center py-2 px-3">Päästetyt</th>
               <th className="text-center py-2 px-3">PK%</th>
-              <th className="text-center py-2 px-3">Jääajat (min)</th>
+              <th className="text-center py-2 px-3">Jäähyminuutit</th>
             </tr>
           </thead>
           <tbody>

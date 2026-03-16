@@ -70,7 +70,7 @@ function IceRink({ homeName, awayName }) {
       {/* Face-off circles (zone) */}
       {[33, 167].map(cx =>
         [25, 75].map(cy => (
-          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={9} fill="none" stroke="#a8c8da" strokeWidth={0.4} />
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={15} fill="none" stroke="#a8c8da" strokeWidth={0.4} />
         ))
       )}
 
@@ -151,6 +151,13 @@ function ShotDot({ shot, color, rinkPos, onMouseEnter, onMouseLeave }) {
   )
 }
 
+const PERIOD_RANGES = {
+  1: [0, 1200],
+  2: [1200, 2400],
+  3: [2400, 3600],
+  JA: [3600, Infinity],
+}
+
 export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayName, nameMap }) {
   const maxTime = useMemo(() => {
     const maxShot = shots.length > 0 ? Math.max(...shots.map(s => s.gameTime)) : 0
@@ -160,22 +167,44 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
     return Math.ceil(maxShot / 300) * 300
   }, [shots])
 
+  const hasOT = maxTime > 3600
+
   const [currentTime, setCurrentTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [speedIndex, setSpeedIndex] = useState(1)
   const [tooltip, setTooltip] = useState(null)
+  const [selectedPeriod, setSelectedPeriod] = useState(null) // null = all (slider mode)
   const intervalRef = useRef(null)
   const svgRef = useRef(null)
 
   const speed = SPEEDS[speedIndex].value
 
+  function handlePeriodSelect(period) {
+    setIsPlaying(false)
+    if (period === null) {
+      setSelectedPeriod(null)
+      setCurrentTime(maxTime)
+    } else if (period === selectedPeriod) {
+      // Deselect — back to full slider mode
+      setSelectedPeriod(null)
+      setCurrentTime(maxTime)
+    } else {
+      setSelectedPeriod(period)
+      // Set slider to end of that period so all shots are visible
+      const [, end] = PERIOD_RANGES[period]
+      setCurrentTime(Math.min(end, maxTime))
+    }
+  }
+
   useEffect(() => {
     if (isPlaying) {
+      const sliderMin = selectedPeriod ? PERIOD_RANGES[selectedPeriod][0] : 0
+      const sliderMax = selectedPeriod ? Math.min(PERIOD_RANGES[selectedPeriod][1], maxTime) : maxTime
       intervalRef.current = setInterval(() => {
         setCurrentTime(t => {
-          if (t >= maxTime) {
+          if (t >= sliderMax) {
             setIsPlaying(false)
-            return maxTime
+            return sliderMax
           }
           return t + speed
         })
@@ -184,12 +213,15 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
       clearInterval(intervalRef.current)
     }
     return () => clearInterval(intervalRef.current)
-  }, [isPlaying, speed, maxTime])
+  }, [isPlaying, speed, maxTime, selectedPeriod])
 
-  const visibleShots = useMemo(
-    () => shots.filter(s => s.gameTime <= currentTime),
-    [shots, currentTime]
-  )
+  const visibleShots = useMemo(() => {
+    if (selectedPeriod) {
+      const [start, end] = PERIOD_RANGES[selectedPeriod]
+      return shots.filter(s => s.gameTime > start && s.gameTime <= Math.min(currentTime, end))
+    }
+    return shots.filter(s => s.gameTime <= currentTime)
+  }, [shots, currentTime, selectedPeriod])
 
   const { period, periodTime } = getPeriodInfo(currentTime)
 
@@ -260,6 +292,28 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
         })()}
       </div>
 
+      {/* Period filter buttons */}
+      <div className="flex items-center gap-2 mb-3">
+        <span className="text-xs text-gray-500 mr-1">Erä:</span>
+        <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+          {[
+            { key: null, label: 'Kaikki' },
+            { key: 1, label: '1.' },
+            { key: 2, label: '2.' },
+            { key: 3, label: '3.' },
+            ...(hasOT ? [{ key: 'JA', label: 'JA' }] : []),
+          ].map(({ key, label }) => (
+            <button
+              key={label}
+              onClick={() => handlePeriodSelect(key)}
+              className={`px-3 py-1.5 transition-colors ${selectedPeriod === key ? 'bg-teal-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Time info + shot counts */}
       <div className="flex items-center justify-between text-sm text-gray-600 mb-1">
         <span className="font-medium">
@@ -268,7 +322,7 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
         <div className="flex gap-4 text-xs">
           <span className="text-teal-600 font-medium">{homeName}: {homeCount}</span>
           <span className="text-rose-500 font-medium">{awayName}: {awayCount}</span>
-          <span className="text-gray-400">/ {shots.length} yht.</span>
+          <span className="text-gray-400">/ {selectedPeriod ? visibleShots.length : shots.length} yht.</span>
         </div>
       </div>
 
@@ -276,18 +330,27 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
       <div className="relative mb-1">
         <input
           type="range"
-          min={0}
-          max={maxTime}
+          min={selectedPeriod ? PERIOD_RANGES[selectedPeriod][0] : 0}
+          max={selectedPeriod ? Math.min(PERIOD_RANGES[selectedPeriod][1], maxTime) : maxTime}
           value={currentTime}
           onChange={e => setCurrentTime(Number(e.target.value))}
           className="w-full accent-teal-600"
         />
         <div className="flex justify-between text-[10px] text-gray-400 mt-0.5 px-0.5">
-          <span>0:00</span>
-          {maxTime >= 1200 && <span style={{ position: 'absolute', left: `${(1200 / maxTime) * 100}%` }}>E2</span>}
-          {maxTime >= 2400 && <span style={{ position: 'absolute', left: `${(2400 / maxTime) * 100}%` }}>E3</span>}
-          {maxTime >= 3600 && <span style={{ position: 'absolute', left: `${(3600 / maxTime) * 100}%` }}>JA</span>}
-          <span>{formatTime(maxTime)}</span>
+          {selectedPeriod ? (
+            <>
+              <span>{formatTime(PERIOD_RANGES[selectedPeriod][0])}</span>
+              <span>{formatTime(Math.min(PERIOD_RANGES[selectedPeriod][1], maxTime))}</span>
+            </>
+          ) : (
+            <>
+              <span>0:00</span>
+              {maxTime >= 1200 && <span style={{ position: 'absolute', left: `${(1200 / maxTime) * 100}%` }}>E2</span>}
+              {maxTime >= 2400 && <span style={{ position: 'absolute', left: `${(2400 / maxTime) * 100}%` }}>E3</span>}
+              {maxTime >= 3600 && <span style={{ position: 'absolute', left: `${(3600 / maxTime) * 100}%` }}>JA</span>}
+              <span>{formatTime(maxTime)}</span>
+            </>
+          )}
         </div>
       </div>
 
@@ -300,7 +363,7 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
           {isPlaying ? '⏸ Tauko' : '▶ Toista'}
         </button>
         <button
-          onClick={() => { setCurrentTime(0); setIsPlaying(false) }}
+          onClick={() => { setCurrentTime(selectedPeriod ? PERIOD_RANGES[selectedPeriod][0] : 0); setIsPlaying(false) }}
           className="px-3 py-1.5 rounded-lg bg-gray-100 text-gray-700 text-sm hover:bg-gray-200 transition-colors"
         >
           ↺

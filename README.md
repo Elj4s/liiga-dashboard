@@ -2,6 +2,8 @@
 
 Interactive dashboard for analyzing Finnish Liiga ice hockey games. Select any game from the current or past seasons and get a detailed statistical breakdown.
 
+> **Huom:** Tämä sovellus on tarkoitettu vain henkilökohtaiseen käyttöön. Peli- ja pelaajatilastot ovat Jääkiekon SM-liiga Oy:n omaisuutta ([käyttöehdot](https://liiga.fi/fi/kayttoehdot)). Sovellusta ei saa tarjota julkisena palveluna ilman SM-liigan kirjallista lupaa.
+
 ## Features
 
 - **Game overview** — final score, period-by-period results, shot/penalty/faceoff comparison bars
@@ -16,8 +18,8 @@ All UI labels are in Finnish.
 
 ## Tech stack
 
-- **React** + **Vite** (HMR in dev, static build for production)
-- **Tailwind CSS** — light theme with slate/gray palette
+- **React** + **Vite** (HMR in dev)
+- **Tailwind CSS** — dark theme with slate palette
 - **Recharts** — bar and line charts
 - **Liiga API** — proxied via Vite dev server (`/api/*` → `https://liiga.fi`)
 
@@ -27,6 +29,8 @@ All UI labels are in Finnish.
 npm install
 npm run dev      # dev server at http://localhost:5173
 ```
+
+The Vite dev server proxies API requests to liiga.fi, so the app only works locally via `npm run dev`.
 
 ## Scripts
 
