@@ -7,7 +7,7 @@ import PowerPlayStats from './PowerPlayStats'
 import ShotMap from './ShotMap'
 import { teamShortName } from '../utils/statsHelpers'
 
-export default function GameDashboard({ data, isLive, lastUpdated }) {
+export default function GameDashboard({ data, isLive, lastUpdated, gameStatus }) {
   const homeTeamId = data.home.totals.teamId
     ? Number(data.home.totals.teamId.split(':')[0])
     : null
@@ -21,7 +21,7 @@ export default function GameDashboard({ data, isLive, lastUpdated }) {
     <div>
       <GameHeader data={data} />
 
-      {/* Live indicator — shown automatically when game is in progress */}
+      {/* Game status indicator */}
       {(isLive || lastUpdated) && (
         <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 mb-6 shadow-sm flex items-center justify-between">
           {isLive ? (
@@ -29,6 +29,8 @@ export default function GameDashboard({ data, isLive, lastUpdated }) {
               <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse" />
               Live — päivittyy 20s välein
             </span>
+          ) : gameStatus === 'upcoming' ? (
+            <span className="text-sm text-amber-500 font-medium">Ottelu ei ole vielä alkanut</span>
           ) : (
             <span className="text-sm text-gray-400">Ottelu päättynyt</span>
           )}

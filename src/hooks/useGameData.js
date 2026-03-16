@@ -10,6 +10,7 @@ import {
 
 const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
 const POLL_INTERVAL = 20000 // 20 seconds
+const UPCOMING_CHECK_INTERVAL = 60000 // 60 seconds
 
 // --- localStorage persistence for per-shot xG ---
 function storageKey(year, gameId) {
@@ -107,14 +108,17 @@ export function useGameData() {
   const [error, setError] = useState(null)
   const [isLive, setIsLive] = useState(false)
   const [lastUpdated, setLastUpdated] = useState(null)
+  const [gameStatus, setGameStatus] = useState(null) // 'upcoming' | 'live' | 'ended'
 
   // Refs for live polling state
   const pollRef = useRef(null)
+  const upcomingCheckRef = useRef(null)
   const prevPlayerXGRef = useRef({})
   const prevShotsRef = useRef([])
   const enrichedShotsRef = useRef([])
   const currentGameRef = useRef({ gameId: null, year: null })
   const pollCountRef = useRef(0)
+  const gameStatusRef = useRef(null)
 
   const fetchGame = useCallback(async (gameId, year = 2026) => {
     if (!gameId) return
@@ -168,6 +172,18 @@ export function useGameData() {
       // Auto-start live mode if game is in progress
       const gameIsLive = gameData?.started === true && gameData?.ended === false
       setIsLive(gameIsLive)
+
+      // Determine game status — fall back to checking stats data because
+      // the Liiga API sometimes returns started:false/ended:false for finished games
+      const totalShots = [...homePeriods, ...awayPeriods].reduce((n, p) => n + (p.shots || 0), 0)
+      const hasStats = totalShots > 0
+      if (gameData?.ended === true || (hasStats && !gameIsLive)) {
+        setGameStatus('ended')
+      } else if (gameIsLive) {
+        setGameStatus('live')
+      } else {
+        setGameStatus('upcoming')
+      }
     } catch (err) {
       setError(err.message)
     } finally {
@@ -236,7 +252,7 @@ export function useGameData() {
     }
   }, [])
 
-  // Manage polling interval
+  // Manage live polling interval
   useEffect(() => {
     if (isLive) {
       pollRef.current = setInterval(pollGame, POLL_INTERVAL)
@@ -246,5 +262,34 @@ export function useGameData() {
     return () => clearInterval(pollRef.current)
   }, [isLive, pollGame])
 
-  return { data, loading, error, fetchGame, isLive, lastUpdated }
+  // Keep ref in sync so the interval callback always sees the latest status
+  useEffect(() => {
+    gameStatusRef.current = gameStatus
+  }, [gameStatus])
+
+  // Poll game status every 60s for upcoming games so live mode auto-starts
+  useEffect(() => {
+    if (gameStatus !== 'upcoming') {
+      clearInterval(upcomingCheckRef.current)
+      return
+    }
+    upcomingCheckRef.current = setInterval(async () => {
+      const { gameId, year } = currentGameRef.current
+      if (!gameId || gameStatusRef.current !== 'upcoming') return
+      try {
+        const res = await fetch(`${API_BASE}/api/v2/games/${year}/${gameId}`)
+        if (!res.ok) return
+        const g = await res.json()
+        if (g?.started === true) {
+          // Game has started — do a full re-fetch to kick off live polling
+          fetchGame(gameId, year)
+        }
+      } catch {
+        // ignore
+      }
+    }, UPCOMING_CHECK_INTERVAL)
+    return () => clearInterval(upcomingCheckRef.current)
+  }, [gameStatus, fetchGame])
+
+  return { data, loading, error, fetchGame, isLive, lastUpdated, gameStatus }
 }
