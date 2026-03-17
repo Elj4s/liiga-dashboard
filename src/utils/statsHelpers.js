@@ -1,3 +1,5 @@
+import { distributeXGByPosition } from './xgModel'
+
 // Aggregate player stats across all periods into a single object per player
 export function aggregatePlayerStats(periods) {
   const playerMap = {}
@@ -217,17 +219,17 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
 
   // Find new shots grouped by shooter
   const newByShooter = {}
-  const newShotKeys = []
+  const newShotObjects = {} // key → shot object for positional weighting
   for (const shot of currentShots) {
     const key = `${shot.shooterId}:${shot.gameTime}`
     if (!prevKeys.has(key) && enrichedMap[key] == null) {
       if (!newByShooter[shot.shooterId]) newByShooter[shot.shooterId] = []
       newByShooter[shot.shooterId].push(key)
-      newShotKeys.push(key)
+      newShotObjects[key] = shot
     }
   }
 
-  // Compute per-shot xG from player delta, plus confidence (1/batchSize)
+  // Compute per-shot xG from player delta using positional weighting
   const shotXGMap = { ...enrichedMap }
   // Carry over existing confidence values
   const confidenceMap = {}
@@ -242,10 +244,14 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
     const curr = currentPlayerXG[playerId] || 0
     const delta = curr - prev
     if (delta > 0 && keys.length > 0) {
-      const perShot = delta / keys.length
       const confidence = 1 / keys.length
+      // Use positional model to distribute delta proportionally
+      // Use each shot's own rightTeam (teams switch sides between periods)
+      const batchShots = keys.map(k => newShotObjects[k])
+      const rightTeam = batchShots[0]?.rightTeam
+      const distributed = distributeXGByPosition(batchShots, delta, rightTeam)
       for (const key of keys) {
-        shotXGMap[key] = perShot
+        shotXGMap[key] = distributed[key] ?? (delta / keys.length)
         confidenceMap[key] = confidence
       }
     }
@@ -259,6 +265,39 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
       xG: shotXGMap[key] ?? null,
       xGConfidence: confidenceMap[key] ?? null,
     }
+  })
+}
+
+// Normalize per-shot xG so each player's sum matches their API expectedGoalsPlayer.
+// apiPlayerXG: { playerId: totalXG } from buildPlayerXGMap
+// shots: enriched shots array with xG values
+// Returns shots with scaled xG values.
+export function normalizeShotXGToAPI(shots, apiPlayerXG) {
+  // Sum per-shot xG by player
+  const shotSumByPlayer = {}
+  for (const s of shots) {
+    if (s.xG != null && s.shooterId) {
+      shotSumByPlayer[s.shooterId] = (shotSumByPlayer[s.shooterId] || 0) + s.xG
+    }
+  }
+
+  // Compute scale factor per player
+  const scaleByPlayer = {}
+  for (const [playerId, shotSum] of Object.entries(shotSumByPlayer)) {
+    const apiTotal = apiPlayerXG[playerId]
+    if (apiTotal != null && shotSum > 0) {
+      scaleByPlayer[playerId] = apiTotal / shotSum
+    }
+  }
+
+  // If no scaling needed, return as-is
+  if (Object.keys(scaleByPlayer).length === 0) return shots
+
+  return shots.map(s => {
+    if (s.xG == null || !s.shooterId) return s
+    const scale = scaleByPlayer[s.shooterId]
+    if (scale == null || scale === 1) return s
+    return { ...s, xG: s.xG * scale }
   })
 }
 

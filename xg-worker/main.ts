@@ -61,6 +61,74 @@ interface Game {
 const kv = await Deno.openKv();
 
 // ---------------------------------------------------------------------------
+// Positional xG model (same as src/utils/xgModel.js)
+// ---------------------------------------------------------------------------
+
+const RINK_LENGTH = 60;
+const RINK_WIDTH = 30;
+const GOAL_LINE_X = 4;
+const XG_B0 = -0.318;
+const XG_B1 = -0.1506;
+const XG_B2 = -0.0261; // lateral offset coefficient
+
+const EVENT_MULTIPLIER: Record<string, number> = {
+  GOAL: 1.0,
+  GOALIE_BLOCKED: 1.0,
+  MISSED: 1.0,
+  PLAYER_BLOCKED: 0.5,
+};
+
+function sigmoid(z: number): number {
+  return 1 / (1 + Math.exp(-z));
+}
+
+function estimatePositionalXG(shot: Shot, rightTeam: number): number {
+  const xMeters = (shot.shotX / 994) * RINK_LENGTH;
+  const yMeters = (shot.shotY / 497) * RINK_WIDTH;
+
+  // rightTeam = team whose GOAL is on the right → they attack LEFT
+  const goalX = shot.shootingTeamId === rightTeam
+    ? GOAL_LINE_X
+    : (RINK_LENGTH - GOAL_LINE_X);
+  const goalY = RINK_WIDTH / 2;
+
+  const dx = Math.abs(xMeters - goalX);
+  const dy = yMeters - goalY;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+  const lateralOffset = Math.abs(dy);
+
+  const logit = XG_B0 + XG_B1 * distance + XG_B2 * lateralOffset;
+  let xG = sigmoid(logit);
+
+  const multiplier = EVENT_MULTIPLIER[shot.eventType] ?? 1.0;
+  xG *= multiplier;
+
+  return Math.max(xG, 0.001);
+}
+
+function distributeXGByPosition(
+  shots: Shot[],
+  delta: number,
+  rightTeam: number,
+): Record<string, number> {
+  if (shots.length === 0 || delta <= 0) return {};
+  if (shots.length === 1) {
+    const s = shots[0];
+    return { [`${s.shooterId}:${s.gameTime}`]: delta };
+  }
+
+  const weights = shots.map((s) => estimatePositionalXG(s, rightTeam));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+
+  const result: Record<string, number> = {};
+  for (let i = 0; i < shots.length; i++) {
+    const s = shots[i];
+    result[`${s.shooterId}:${s.gameTime}`] = delta * (weights[i] / totalWeight);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
 // xG diff algorithm (same logic as statsHelpers.js enrichShotsWithXG)
 // ---------------------------------------------------------------------------
 
@@ -103,17 +171,26 @@ function enrichShotsWithXG(
     }
   }
 
-  // Compute per-shot xG from player delta, plus confidence (1/batchSize)
+  // Build key→shot lookup for positional model
+  const shotByKey: Record<string, Shot> = {};
+  for (const shot of currentShots) {
+    shotByKey[`${shot.shooterId}:${shot.gameTime}`] = shot;
+  }
+
+  // Compute per-shot xG from player delta using positional weighting
   for (const [playerIdStr, keys] of Object.entries(newByShooter)) {
     const playerId = Number(playerIdStr);
     const prev = prevPlayerXG[playerId] || 0;
     const curr = currentPlayerXG[playerId] || 0;
     const delta = curr - prev;
     if (delta > 0 && keys.length > 0) {
-      const perShot = delta / keys.length;
       const confidence = 1 / keys.length;
+      const batchShots = keys.map((k) => shotByKey[k]);
+      // Use per-batch rightTeam (teams switch sides between periods)
+      const rightTeam = batchShots[0]?.rightTeam;
+      const distributed = distributeXGByPosition(batchShots, delta, rightTeam);
       for (const key of keys) {
-        shotXGMap[key] = perShot;
+        shotXGMap[key] = distributed[key] ?? (delta / keys.length);
         confidenceMap[key] = confidence;
       }
     }

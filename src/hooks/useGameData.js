@@ -6,15 +6,19 @@ import {
   getTeamTotals,
   buildPlayerXGMap,
   enrichShotsWithXG,
+  normalizeShotXGToAPI,
 } from '../utils/statsHelpers'
+import { estimateGameXG } from '../utils/xgModel'
 
 const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
 const POLL_INTERVAL = 20000 // 20 seconds
 const UPCOMING_CHECK_INTERVAL = 60000 // 60 seconds
 
 // --- localStorage persistence for per-shot xG ---
+// Bump version when the xG model changes to invalidate old caches
+const XG_CACHE_VERSION = 3
 function storageKey(year, gameId) {
-  return `liiga-xg:${year}:${gameId}`
+  return `liiga-xg:v${XG_CACHE_VERSION}:${year}:${gameId}`
 }
 
 function saveXGToStorage(year, gameId, shots) {
@@ -170,14 +174,10 @@ export function useGameData() {
       // Try remote xG data (from Deno worker) first, then localStorage fallback
       const remoteXG = await loadRemoteXG(year, gameId)
       const savedXG = remoteXG || loadXGFromStorage(year, gameId)
-      const enrichedShots = applySavedXG(
+      let enrichedShots = applySavedXG(
         shots.map(s => ({ ...s, xG: null })),
         savedXG
       )
-      enrichedShotsRef.current = enrichedShots
-
-      setData(processData(raw, enrichedShots, nameMap, gameId, year))
-      setLastUpdated(new Date())
 
       // Auto-start live mode if game is in progress
       const gameIsLive = gameData?.started === true && gameData?.ended === false
@@ -187,13 +187,31 @@ export function useGameData() {
       // the Liiga API sometimes returns started:false/ended:false for finished games
       const totalShots = [...homePeriods, ...awayPeriods].reduce((n, p) => n + (p.shots || 0), 0)
       const hasStats = totalShots > 0
+      let status
       if (gameData?.ended === true || (hasStats && !gameIsLive)) {
-        setGameStatus('ended')
+        status = 'ended'
       } else if (gameIsLive) {
-        setGameStatus('live')
+        status = 'live'
       } else {
-        setGameStatus('upcoming')
+        status = 'upcoming'
       }
+      setGameStatus(status)
+
+      // For completed games without saved xG, use the positional model
+      // to estimate per-shot xG (raw model values, no scaling to API totals)
+      const hasAnyXG = enrichedShots.some(s => s.xG != null)
+      if (status === 'ended' && !hasAnyXG && shots.length > 0) {
+        enrichedShots = estimateGameXG(shots)
+        saveXGToStorage(year, gameId, enrichedShots)
+      }
+
+      // Normalize per-shot xG so totals match API expectedGoalsPlayer
+      enrichedShots = normalizeShotXGToAPI(enrichedShots, prevPlayerXGRef.current)
+
+      enrichedShotsRef.current = enrichedShots
+
+      setData(processData(raw, enrichedShots, nameMap, gameId, year))
+      setLastUpdated(new Date())
     } catch (err) {
       setError(err.message)
     } finally {
@@ -241,6 +259,9 @@ export function useGameData() {
         const remoteXG = await loadRemoteXG(year, gameId)
         if (remoteXG) enrichedShots = applySavedXG(enrichedShots, remoteXG)
       }
+
+      // Normalize per-shot xG so totals match API expectedGoalsPlayer
+      enrichedShots = normalizeShotXGToAPI(enrichedShots, currentPlayerXG)
 
       // Update refs for next poll
       prevPlayerXGRef.current = currentPlayerXG
