@@ -161,11 +161,11 @@ function enrichShotsWithXG(
   const shotXGMap: Record<string, number> = { ...prevXGMap };
   const confidenceMap: Record<string, number> = { ...prevConfidenceMap };
 
-  // Group new shots by shooter
+  // Find shots that still need xG — either new or previously null (API lag)
   const newByShooter: Record<number, string[]> = {};
   for (const shot of currentShots) {
     const key = `${shot.shooterId}:${shot.gameTime}`;
-    if (!prevKeys.has(key) && shotXGMap[key] == null) {
+    if (shotXGMap[key] == null) {
       if (!newByShooter[shot.shooterId]) newByShooter[shot.shooterId] = [];
       newByShooter[shot.shooterId].push(key);
     }

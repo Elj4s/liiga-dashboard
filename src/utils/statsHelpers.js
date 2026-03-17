@@ -228,12 +228,13 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
     }
   }
 
-  // Find new shots grouped by shooter
+  // Find shots that still need xG assignment — either brand-new shots or
+  // shots from a previous poll that got xG: null (API hadn't updated yet)
   const newByShooter = {}
   const newShotObjects = {} // key → shot object for positional weighting
   for (const shot of currentShots) {
     const key = `${shot.shooterId}:${shot.gameTime}`
-    if (!prevKeys.has(key) && enrichedMap[key] == null) {
+    if (enrichedMap[key] == null) {
       if (!newByShooter[shot.shooterId]) newByShooter[shot.shooterId] = []
       newByShooter[shot.shooterId].push(key)
       newShotObjects[key] = shot
