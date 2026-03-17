@@ -87,10 +87,10 @@ function IceRink({ homeName, awayName }) {
       <line x1={13} y1={5} x2={13} y2={95} stroke="#cc4040" strokeWidth={0.5} />
       <line x1={187} y1={5} x2={187} y2={95} stroke="#cc4040" strokeWidth={0.5} />
 
-      {/* Creases */}
-      <path d="M 13 45 L 19 45 A 5 5 0 0 1 19 55 L 13 55 Z"
+      {/* Creases — IIHF: 2.44m wide at goal line, 1.83m deep */}
+      <path d="M 13 46 L 15 46 A 4 4 0 0 1 15 54 L 13 54 Z"
         fill="#b8d8f0" stroke="#4a90d9" strokeWidth={0.4} />
-      <path d="M 187 45 L 181 45 A 5 5 0 0 0 181 55 L 187 55 Z"
+      <path d="M 187 46 L 185 46 A 4 4 0 0 0 185 54 L 187 54 Z"
         fill="#b8d8f0" stroke="#4a90d9" strokeWidth={0.4} />
 
       {/* Goals */}
