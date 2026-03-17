@@ -180,13 +180,41 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
 
   const hasOT = maxTime > 3600
 
-  const [currentTime, setCurrentTime] = useState(0)
+  const [currentTime, setCurrentTime] = useState(maxTime)
   const [isPlaying, setIsPlaying] = useState(false)
   const [speedIndex, setSpeedIndex] = useState(1)
   const [tooltip, setTooltip] = useState(null)
   const [selectedPeriod, setSelectedPeriod] = useState(null) // null = all (slider mode)
+  const [selectedPlayer, setSelectedPlayer] = useState(null) // null = all players
   const intervalRef = useRef(null)
   const svgRef = useRef(null)
+
+  // Build player list grouped by team
+  const playersByTeam = useMemo(() => {
+    const map = {}
+    for (const s of shots) {
+      if (!map[s.shooterId]) {
+        map[s.shooterId] = { id: s.shooterId, teamId: s.shootingTeamId }
+      }
+    }
+    const players = Object.values(map).map(p => ({
+      ...p,
+      name: nameMap?.[p.id] || `#${p.id}`,
+    }))
+    const sortByName = (a, b) => a.name.localeCompare(b.name, 'fi')
+    return {
+      home: players.filter(p => p.teamId === homeTeamId).sort(sortByName),
+      away: players.filter(p => p.teamId === awayTeamId).sort(sortByName),
+    }
+  }, [shots, nameMap, homeTeamId, awayTeamId])
+
+  // Reset timeline to show all shots when a new game loads
+  useEffect(() => {
+    setCurrentTime(maxTime)
+    setSelectedPeriod(null)
+    setSelectedPlayer(null)
+    setIsPlaying(false)
+  }, [maxTime])
 
   const speed = SPEEDS[speedIndex].value
 
@@ -226,12 +254,16 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
   }, [isPlaying, speed, maxTime, selectedPeriod])
 
   const visibleShots = useMemo(() => {
+    let filtered = shots
+    if (selectedPlayer) {
+      filtered = filtered.filter(s => s.shooterId === selectedPlayer)
+    }
     if (selectedPeriod) {
       const [start, end] = PERIOD_RANGES[selectedPeriod]
-      return shots.filter(s => s.gameTime > start && s.gameTime <= Math.min(currentTime, end))
+      return filtered.filter(s => s.gameTime > start && s.gameTime <= Math.min(currentTime, end))
     }
-    return shots.filter(s => s.gameTime <= currentTime)
-  }, [shots, currentTime, selectedPeriod])
+    return filtered.filter(s => s.gameTime <= currentTime)
+  }, [shots, currentTime, selectedPeriod, selectedPlayer])
 
   const { period, periodTime } = getPeriodInfo(currentTime)
 
@@ -303,13 +335,19 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
                 <div className="mt-0.5">
                   <span className="text-teal-600 font-semibold">xG: {shot.xG.toFixed(2)}</span>
                   {shot.xGConfidence != null && (
-                    <span className={`ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded ${
-                      shot.xGConfidence >= 1 ? 'bg-green-100 text-green-700' :
-                      shot.xGConfidence >= 0.5 ? 'bg-yellow-100 text-yellow-700' :
-                      'bg-red-100 text-red-700'
-                    }`}>
-                      {Math.round(shot.xGConfidence * 100)}% varma
-                    </span>
+                    shot.xGConfidence <= 0.3 ? (
+                      <span className="ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded bg-blue-100 text-blue-700">
+                        Mallinnettu
+                      </span>
+                    ) : (
+                      <span className={`ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded ${
+                        shot.xGConfidence >= 1 ? 'bg-green-100 text-green-700' :
+                        shot.xGConfidence >= 0.5 ? 'bg-yellow-100 text-yellow-700' :
+                        'bg-red-100 text-red-700'
+                      }`}>
+                        {Math.round(shot.xGConfidence * 100)}% varma
+                      </span>
+                    )
                   )}
                 </div>
               )}
@@ -321,25 +359,55 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
         })()}
       </div>
 
-      {/* Period filter buttons */}
-      <div className="flex items-center gap-2 mb-3">
-        <span className="text-xs text-gray-500 mr-1">Erä:</span>
-        <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
-          {[
-            { key: null, label: 'Kaikki' },
-            { key: 1, label: '1.' },
-            { key: 2, label: '2.' },
-            { key: 3, label: '3.' },
-            ...(hasOT ? [{ key: 'JA', label: 'JA' }] : []),
-          ].map(({ key, label }) => (
-            <button
-              key={label}
-              onClick={() => handlePeriodSelect(key)}
-              className={`px-3 py-1.5 transition-colors ${selectedPeriod === key ? 'bg-teal-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
-            >
-              {label}
-            </button>
-          ))}
+      {/* Period filter + player filter */}
+      <div className="flex flex-wrap items-center gap-4 mb-3">
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-gray-500 mr-1">Erä:</span>
+          <div className="flex rounded-lg border border-gray-200 overflow-hidden text-sm">
+            {[
+              { key: null, label: 'Kaikki' },
+              { key: 1, label: '1.' },
+              { key: 2, label: '2.' },
+              { key: 3, label: '3.' },
+              ...(hasOT ? [{ key: 'JA', label: 'JA' }] : []),
+            ].map(({ key, label }) => (
+              <button
+                key={label}
+                onClick={() => handlePeriodSelect(key)}
+                className={`px-3 py-1.5 transition-colors ${selectedPeriod === key ? 'bg-teal-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-gray-500">Pelaaja:</span>
+          <select
+            value={selectedPlayer ?? ''}
+            onChange={e => setSelectedPlayer(e.target.value ? Number(e.target.value) : null)}
+            className="text-sm border border-gray-200 rounded-lg px-2 py-1.5 text-gray-700 bg-white hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent"
+          >
+            <option value="">Kaikki pelaajat</option>
+            {playersByTeam.home.length > 0 && (
+              <optgroup label={homeName}>
+                {playersByTeam.home.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {playersByTeam.away.length > 0 && (
+              <optgroup label={awayName}>
+                {playersByTeam.away.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.name.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
         </div>
       </div>
 
