@@ -65,7 +65,7 @@ Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 mi
 
 ### Shotmap coordinate system
 
-- API coordinates: X 0–994, Y 0–497 (board-to-board, European rink 60m × 30m)
+- API coordinates: X 0–1024, Y 0–514 (matches Liiga.fi's 1024×514 rink image, European rink 60m × 30m)
 - SVG viewport: 200 × 100 (2:1 aspect ratio)
 - Home team always attacks right; coordinates flip 180° if needed
 - Goal lines at 13.3 SVG units (4m from boards); shots clamped to stay within

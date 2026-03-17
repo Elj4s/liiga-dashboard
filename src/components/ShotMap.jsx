@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 
-// Liiga API shot coordinate space: X 0–994, Y 0–497 (board-to-board).
-// Scale is ~16.57 px/m (30m rink = 497 units; 60m rink = 994 units).
-const SHOT_X_MAX = 994
-const SHOT_Y_MAX = 497
+// Liiga API shot coordinate space: X 0–1024, Y 0–514 (board-to-board).
+// Matches the native resolution of the Liiga.fi rink background image (1024×514 px).
+const SHOT_X_MAX = 1024
+const SHOT_Y_MAX = 514
 
 // European rink: 60m × 30m → viewBox 200 × 100 (aspect ratio 2:1)
 const RINK_W = 200, RINK_H = 100
