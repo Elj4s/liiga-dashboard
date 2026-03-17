@@ -5,6 +5,7 @@ import {
   getPeriodSummaries,
   getTeamTotals,
   buildPlayerXGMap,
+  buildPlayerPeriodXGMap,
   enrichShotsWithXG,
   normalizeShotXGToAPI,
 } from '../utils/statsHelpers'
@@ -205,8 +206,9 @@ export function useGameData() {
         saveXGToStorage(year, gameId, enrichedShots)
       }
 
-      // Normalize per-shot xG so totals match API expectedGoalsPlayer
-      enrichedShots = normalizeShotXGToAPI(enrichedShots, prevPlayerXGRef.current)
+      // Normalize per-shot xG per period so totals match API expectedGoalsPlayer
+      const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
+      enrichedShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
 
       enrichedShotsRef.current = enrichedShots
 
@@ -260,8 +262,9 @@ export function useGameData() {
         if (remoteXG) enrichedShots = applySavedXG(enrichedShots, remoteXG)
       }
 
-      // Normalize per-shot xG so totals match API expectedGoalsPlayer
-      enrichedShots = normalizeShotXGToAPI(enrichedShots, currentPlayerXG)
+      // Normalize per-shot xG per period so totals match API expectedGoalsPlayer
+      const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
+      enrichedShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
 
       // Update refs for next poll
       prevPlayerXGRef.current = currentPlayerXG

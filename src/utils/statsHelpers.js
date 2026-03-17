@@ -200,6 +200,17 @@ export function buildPlayerXGMap(homePeriods, awayPeriods) {
   return map
 }
 
+// Build a { "playerId:period": expectedGoalsPlayer } map for per-period normalization
+export function buildPlayerPeriodXGMap(homePeriods, awayPeriods) {
+  const map = {}
+  for (const period of [...homePeriods, ...awayPeriods]) {
+    for (const ps of period.periodPlayerStats || []) {
+      map[`${ps.playerId}:${period.period}`] = ps.expectedGoalsPlayer || 0
+    }
+  }
+  return map
+}
+
 // Enrich shots with per-shot xG by diffing consecutive API snapshots.
 // - alreadyEnriched: shots from previous polls that already have xG
 // - prevPlayerXG / currentPlayerXG: output of buildPlayerXGMap before/after
@@ -268,34 +279,44 @@ export function enrichShotsWithXG(alreadyEnriched, prevPlayerXG, currentPlayerXG
   })
 }
 
-// Normalize per-shot xG so each player's sum matches their API expectedGoalsPlayer.
-// apiPlayerXG: { playerId: totalXG } from buildPlayerXGMap
+// Get the period number from a shot's gameTime (seconds)
+function shotPeriod(gameTime) {
+  if (gameTime <= 1200) return 1
+  if (gameTime <= 2400) return 2
+  if (gameTime <= 3600) return 3
+  return 4 // overtime
+}
+
+// Normalize per-shot xG so each player's sum per period matches their API expectedGoalsPlayer.
+// apiPlayerPeriodXG: { "playerId:period": xG } from buildPlayerPeriodXGMap
 // shots: enriched shots array with xG values
 // Returns shots with scaled xG values.
-export function normalizeShotXGToAPI(shots, apiPlayerXG) {
-  // Sum per-shot xG by player
-  const shotSumByPlayer = {}
+export function normalizeShotXGToAPI(shots, apiPlayerPeriodXG) {
+  // Sum per-shot xG by player:period
+  const shotSumByPlayerPeriod = {}
   for (const s of shots) {
     if (s.xG != null && s.shooterId) {
-      shotSumByPlayer[s.shooterId] = (shotSumByPlayer[s.shooterId] || 0) + s.xG
+      const key = `${s.shooterId}:${shotPeriod(s.gameTime)}`
+      shotSumByPlayerPeriod[key] = (shotSumByPlayerPeriod[key] || 0) + s.xG
     }
   }
 
-  // Compute scale factor per player
-  const scaleByPlayer = {}
-  for (const [playerId, shotSum] of Object.entries(shotSumByPlayer)) {
-    const apiTotal = apiPlayerXG[playerId]
+  // Compute scale factor per player:period
+  const scaleByPlayerPeriod = {}
+  for (const [key, shotSum] of Object.entries(shotSumByPlayerPeriod)) {
+    const apiTotal = apiPlayerPeriodXG[key]
     if (apiTotal != null && shotSum > 0) {
-      scaleByPlayer[playerId] = apiTotal / shotSum
+      scaleByPlayerPeriod[key] = apiTotal / shotSum
     }
   }
 
   // If no scaling needed, return as-is
-  if (Object.keys(scaleByPlayer).length === 0) return shots
+  if (Object.keys(scaleByPlayerPeriod).length === 0) return shots
 
   return shots.map(s => {
     if (s.xG == null || !s.shooterId) return s
-    const scale = scaleByPlayer[s.shooterId]
+    const key = `${s.shooterId}:${shotPeriod(s.gameTime)}`
+    const scale = scaleByPlayerPeriod[key]
     if (scale == null || scale === 1) return s
     return { ...s, xG: s.xG * scale }
   })
