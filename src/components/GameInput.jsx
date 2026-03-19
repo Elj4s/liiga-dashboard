@@ -46,7 +46,7 @@ function formatGame(game) {
 export default function GameInput({ onFetch, loading }) {
   const [season, setSeason] = useState(2026)
   const [tournament, setTournament] = useState('playoffs')
-  const [week, setWeek] = useState(() => getCurrentSeasonWeek(2026))
+  const [week, setWeek] = useState(1)
 
   const [games, setGames] = useState([])
   const [gamesLoading, setGamesLoading] = useState(false)
@@ -117,7 +117,11 @@ export default function GameInput({ onFetch, loading }) {
           <label className="text-xs text-gray-500 font-medium">Turnaus</label>
           <select
             value={tournament}
-            onChange={(e) => setTournament(e.target.value)}
+            onChange={(e) => {
+              const t = e.target.value
+              setTournament(t)
+              setWeek(t === 'runkosarja' ? getCurrentSeasonWeek(season) : 1)
+            }}
             className={SELECT_CLASS}
           >
             {TOURNAMENTS.map((t) => (
