@@ -16,6 +16,20 @@ const TOURNAMENTS = [
 
 const WEEKS = Array.from({ length: 35 }, (_, i) => i + 1)
 
+// Palauttaa nykyisen kausiviikon laskemalla päivät kauden alkupäivästä
+const SEASON_STARTS = {
+  2026: new Date(2025, 8, 18), // 18.9.2025
+  2025: new Date(2024, 8, 12), // 12.9.2024
+  2024: new Date(2023, 8, 14), // 14.9.2023
+}
+
+function getCurrentSeasonWeek(season = 2026) {
+  const start = SEASON_STARTS[season]
+  if (!start) return 1
+  const daysDiff = Math.floor((new Date() - start) / (1000 * 60 * 60 * 24))
+  return Math.max(1, Math.min(35, Math.floor(daysDiff / 7) + 1))
+}
+
 const SELECT_CLASS =
   'bg-white border border-gray-300 text-gray-900 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 disabled:bg-gray-50 disabled:text-gray-400'
 
@@ -31,8 +45,8 @@ function formatGame(game) {
 
 export default function GameInput({ onFetch, loading }) {
   const [season, setSeason] = useState(2026)
-  const [tournament, setTournament] = useState('runkosarja')
-  const [week, setWeek] = useState(26)
+  const [tournament, setTournament] = useState('playoffs')
+  const [week, setWeek] = useState(() => getCurrentSeasonWeek(2026))
 
   const [games, setGames] = useState([])
   const [gamesLoading, setGamesLoading] = useState(false)
