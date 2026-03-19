@@ -24,10 +24,10 @@ export default function GameDashboard({ data, isLive, lastUpdated, gameStatus })
       {/* Game status indicator */}
       {(isLive || lastUpdated) && (
         <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 mb-6 shadow-sm flex items-center justify-between">
-          {isLive ? (
+          {isLive || gameStatus === 'live' ? (
             <span className="flex items-center gap-1.5 text-sm text-red-500 font-medium">
               <span className="inline-block w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              Live — päivittyy 20s välein
+              LIVE — päivittyy 20s välein
             </span>
           ) : gameStatus === 'upcoming' ? (
             <span className="text-sm text-amber-500 font-medium">Ottelu ei ole vielä alkanut</span>
