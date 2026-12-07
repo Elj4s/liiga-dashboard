@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liiga-xg",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "triggers": {
+    // Every minute during game hours, Sept–May (UTC: 9–22 ≈ 11/12–00/01 Finnish time).
+    // Runs on days without games exit after one D1 read.
+    "crons": ["* 9-22 * 1-5,9-12 *"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "liiga-xg",
+      "database_id": "b93ec7dc-2b5a-44ea-bd47-a2aeeed63a9f"
+    }
+  ]
+}

@@ -23,19 +23,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-
-      # Preserve xG data files committed by the Deno worker to gh-pages
-      - name: Restore xG data from gh-pages
-        run: |
-          mkdir -p dist/data/xg
-          git fetch origin gh-pages --depth=1 2>/dev/null || true
-          if git rev-parse --verify origin/gh-pages >/dev/null 2>&1; then
-            git checkout origin/gh-pages -- data/xg/ 2>/dev/null || true
-            if [ -d data/xg ]; then
-              cp -r data/xg/* dist/data/xg/ 2>/dev/null || true
-              rm -rf data/xg
-            fi
-          fi
+        env:
+          # Set under repo Settings → Secrets and variables → Actions → Variables
+          VITE_XG_API_URL: ${{ vars.XG_API_URL }}
 
       - uses: actions/configure-pages@v4
       - uses: actions/upload-pages-artifact@v3

@@ -64,13 +64,15 @@ function applySavedXG(shots, savedXG) {
   })
 }
 
-// Fetch remote xG data pushed by the Deno worker to GitHub Pages
+// Fetch xG computed by the Cloudflare worker (xg-worker/) since the start of the game.
+// The worker URL comes from VITE_XG_API_URL at build time; without it, remote xG is skipped.
 // Returns map in { key: { xG, confidence } } format (or legacy { key: number })
+const XG_API_URL = import.meta.env.VITE_XG_API_URL
+
 async function loadRemoteXG(year, gameId) {
-  if (import.meta.env.DEV) return null
+  if (!XG_API_URL) return null
   try {
-    const base = import.meta.env.BASE_URL || '/'
-    const res = await fetch(`${base}data/xg/${year}/${gameId}.json`)
+    const res = await fetch(`${XG_API_URL}/xg/${year}/${gameId}`)
     if (!res.ok) return null
     const data = await res.json()
     return data.shots || null
@@ -135,7 +137,7 @@ export function useGameData() {
   const pollCountRef = useRef(0)
   const gameStatusRef = useRef(null)
 
-  const fetchGame = useCallback(async (gameId, year = 2026) => {
+  const fetchGame = useCallback(async (gameId, year) => {
     if (!gameId) return
     setLoading(true)
     setError(null)
@@ -181,15 +183,15 @@ export function useGameData() {
       )
 
       // Auto-start live mode if game is in progress
-      const gameIsLive = gameData?.started === true && gameData?.ended === false
+      const gameIsLive = gameData?.game?.started === true && gameData?.game?.ended === false
       setIsLive(gameIsLive)
 
-      // Determine game status — fall back to checking stats data because
-      // the Liiga API sometimes returns started:false/ended:false for finished games
+      // Determine game status (started/ended are nested under `game` in the API response);
+      // fall back to stats data in case the flags lag behind for finished games
       const totalShots = [...homePeriods, ...awayPeriods].reduce((n, p) => n + (p.shots || 0), 0)
       const hasStats = totalShots > 0
       let status
-      if (gameData?.ended === true || (hasStats && !gameIsLive)) {
+      if (gameData?.game?.ended === true || (hasStats && !gameIsLive)) {
         status = 'ended'
       } else if (gameIsLive) {
         status = 'live'
@@ -278,7 +280,7 @@ export function useGameData() {
       setLastUpdated(new Date())
 
       // Auto-stop when game ends
-      if (gameData?.ended === true) {
+      if (gameData?.game?.ended === true) {
         setIsLive(false)
       }
     } catch {
@@ -314,7 +316,7 @@ export function useGameData() {
         const res = await fetch(`${API_BASE}/api/v2/games/${year}/${gameId}`)
         if (!res.ok) return
         const g = await res.json()
-        if (g?.started === true) {
+        if (g?.game?.started === true) {
           // Game has started — do a full re-fetch to kick off live polling
           fetchGame(gameId, year)
         }

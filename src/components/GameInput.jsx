@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from 'react'
 
 const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
 
-const SEASONS = [
-  { value: 2026, label: '2025–26' },
-  { value: 2025, label: '2024–25' },
-  { value: 2024, label: '2023–24' },
-]
+// Liiga seasons are named by the year they end in: from September 2026 on, the season is 2027 (2026–27)
+const CURRENT_SEASON = new Date().getMonth() >= 8 ? new Date().getFullYear() + 1 : new Date().getFullYear()
+
+const SEASONS = Array.from({ length: 4 }, (_, i) => {
+  const end = CURRENT_SEASON - i
+  return { value: end, label: `${end - 1}–${String(end).slice(-2)}` }
+})
 
 const TOURNAMENTS = [
   { value: 'runkosarja', label: 'Runkosarja' },
@@ -18,14 +20,18 @@ const WEEKS = Array.from({ length: 35 }, (_, i) => i + 1)
 
 // Palauttaa nykyisen kausiviikon laskemalla päivät kauden alkupäivästä
 const SEASON_STARTS = {
+  2027: new Date(2026, 8, 1), // 1.9.2026
   2026: new Date(2025, 8, 18), // 18.9.2025
   2025: new Date(2024, 8, 12), // 12.9.2024
   2024: new Date(2023, 8, 14), // 14.9.2023
 }
 
-function getCurrentSeasonWeek(season = 2026) {
-  const start = SEASON_STARTS[season]
-  if (!start) return 1
+// Pudotuspelit maalis–toukokuussa, muuten runkosarja
+const DEFAULT_TOURNAMENT = [2, 3, 4].includes(new Date().getMonth()) ? 'playoffs' : 'runkosarja'
+
+function getCurrentSeasonWeek(season = CURRENT_SEASON) {
+  // Tuntemattomalle kaudelle arvioidaan alkupäiväksi 15.9.
+  const start = SEASON_STARTS[season] ?? new Date(season - 1, 8, 15)
   const daysDiff = Math.floor((new Date() - start) / (1000 * 60 * 60 * 24))
   return Math.max(1, Math.min(35, Math.floor(daysDiff / 7) + 1))
 }
@@ -44,9 +50,9 @@ function formatGame(game) {
 }
 
 export default function GameInput({ onFetch, loading }) {
-  const [season, setSeason] = useState(2026)
-  const [tournament, setTournament] = useState('playoffs')
-  const [week, setWeek] = useState(1)
+  const [season, setSeason] = useState(CURRENT_SEASON)
+  const [tournament, setTournament] = useState(DEFAULT_TOURNAMENT)
+  const [week, setWeek] = useState(DEFAULT_TOURNAMENT === 'runkosarja' ? getCurrentSeasonWeek(CURRENT_SEASON) : 1)
 
   const [games, setGames] = useState([])
   const [gamesLoading, setGamesLoading] = useState(false)

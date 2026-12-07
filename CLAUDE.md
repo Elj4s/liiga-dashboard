@@ -11,14 +11,17 @@ npm run lint     # Run ESLint
 npm run preview  # Preview production build
 ```
 
-Deno xG worker (in `xg-worker/`):
+Cloudflare xG worker (in `xg-worker/`):
 ```bash
-deno run --allow-net --allow-env --unstable-kv --unstable-cron main.ts
+npm run dev        # wrangler dev --test-scheduled (trigger cron: curl "localhost:8787/__scheduled?cron=*+*+*+*+*")
+npm run typecheck
+npm run deploy     # wrangler deploy
+npm run db:init    # apply schema.sql to the remote D1 database
 ```
 
 ## Architecture
 
-React + Vite dashboard for Finnish ice hockey (Liiga) game statistics, with a Deno Deploy background worker for live xG computation.
+React + Vite dashboard for Finnish ice hockey (Liiga) game statistics, with a Cloudflare Worker (cron + D1) for live xG computation.
 
 ### Frontend data flow
 
@@ -53,13 +56,12 @@ The Liiga API provides cumulative `expectedGoalsPlayer` per player per period, b
 
 This algorithm runs identically in two places:
 - **Frontend** (`statsHelpers.js` → `enrichShotsWithXG()`) — during live polling
-- **Deno worker** (`xg-worker/main.ts`) — background service on Deno Deploy
+- **Cloudflare worker** (`xg-worker/src/xg.ts`, driven by `xg-worker/src/index.ts`) — every minute during games
 
 ### xG storage (three layers)
 
-1. **Deno KV** (worker state) — previous shots, player xG maps, shot→xG maps, confidence maps, dirty flags
-2. **GitHub Pages** (`data/xg/{season}/{gameId}.json`) — worker pushes every 2 minutes to `gh-pages` branch
-3. **localStorage** (`liiga-xg:{year}:{gameId}`) — frontend fallback cache
+1. **Cloudflare D1** (`game_xg` table) — per-game cumulative player xG (for diffing) + per-shot xG/confidence; `meta` holds today's schedule. Served at `GET {VITE_XG_API_URL}/xg/{season}/{gameId}` (15 s cache)
+2. **localStorage** (`liiga-xg:{year}:{gameId}`) — frontend fallback cache
 
 Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 min) refreshes remote data.
 
@@ -84,8 +86,10 @@ Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 mi
 
 ### Deployment
 
-- **Frontend:** GitHub Pages via `.github/workflows/deploy.yml` — builds, preserves `data/xg/` from previous `gh-pages` deploy, publishes to `gh-pages` branch. Base path: `/liiga-dashboard/`
-- **Deno worker:** Deno Deploy with env vars `GITHUB_TOKEN`, `GITHUB_REPO`, `SEASON`
+- **Frontend:** GitHub Pages via `.github/workflows/deploy.yml` (Pages source: GitHub Actions). Base path: `/liiga-dashboard/`
+- **xG worker:** Cloudflare Workers Free plan, `wrangler deploy` from `xg-worker/`. Cron every minute during game hours, Sept–May (`* 9-22 * 1-5,9-12 *` UTC); exits after one D1 read unless a game is live, then polls up to 3×/min within a 45-subrequest budget. Frontend gets the worker URL from the `XG_API_URL` repo variable (→ `VITE_XG_API_URL` at build).
+- **Season naming:** Liiga names seasons by end year (Sept 2026 → `2027`); both frontend and worker derive it from the date.
+- **Liiga API quirks:** `/api/v2/games/{season}/{id}` nests `started`/`ended` under `game`. `week=` numbers skip break weeks, so they can't be computed from the date (worker binary-searches them). The full-season games list is ~2.4 MB — avoid it in the worker (Free plan CPU limit).
 
 ## Conventions
 
