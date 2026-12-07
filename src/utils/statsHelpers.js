@@ -1,4 +1,4 @@
-import { distributeXGByPosition } from './xgModel'
+import { distributeXGByPosition, estimatePositionalXG, MODELED_CONFIDENCE } from './xgModel'
 
 // Aggregate player stats across all periods into a single object per player
 export function aggregatePlayerStats(periods) {
@@ -288,39 +288,67 @@ function shotPeriod(gameTime) {
   return 4 // overtime
 }
 
-// Normalize per-shot xG so each player's sum per period matches their API expectedGoalsPlayer.
+// Distribute each player's API expectedGoalsPlayer (per period) over that player's shots
+// in that period, so the per-shot values always sum exactly to the API total.
+//
+// - Weight per shot: its measured xG (from snapshot diffing) if it has one, otherwise the
+//   positional model estimate. Shots without a measured value are marked as modeled
+//   (xGConfidence = MODELED_CONFIDENCE).
+// - Measured shots keep their value and modeled shots split what is left (see targetShares).
+// - Shots whose player has no API value for the period keep their own value / model estimate.
+//
 // apiPlayerPeriodXG: { "playerId:period": xG } from buildPlayerPeriodXGMap
-// shots: enriched shots array with xG values
-// Returns shots with scaled xG values.
+// shots: shots with raw (un-normalized) xG — null when no measured value exists
+// Returns new shot objects with display xG values. Input is not modified, so the raw
+// values can keep being used for diffing on later polls.
 export function normalizeShotXGToAPI(shots, apiPlayerPeriodXG) {
-  // Sum per-shot xG by player:period
-  const shotSumByPlayerPeriod = {}
-  for (const s of shots) {
-    if (s.xG != null && s.shooterId) {
-      const key = `${s.shooterId}:${shotPeriod(s.gameTime)}`
-      shotSumByPlayerPeriod[key] = (shotSumByPlayerPeriod[key] || 0) + s.xG
-    }
-  }
+  const weightOf = (s) => (s.xG != null && s.xG > 0 ? s.xG : estimatePositionalXG(s, s.rightTeam))
+  const isMeasured = (s) => s.xG != null && s.xG > 0 && s.xGConfidence !== MODELED_CONFIDENCE
 
-  // Compute scale factor per player:period
-  const scaleByPlayerPeriod = {}
-  for (const [key, shotSum] of Object.entries(shotSumByPlayerPeriod)) {
-    const apiTotal = apiPlayerPeriodXG[key]
-    if (apiTotal != null && shotSum > 0) {
-      scaleByPlayerPeriod[key] = apiTotal / shotSum
-    }
-  }
-
-  // If no scaling needed, return as-is
-  if (Object.keys(scaleByPlayerPeriod).length === 0) return shots
-
-  return shots.map(s => {
-    if (s.xG == null || !s.shooterId) return s
+  // Group shot indices by player:period
+  const groups = {}
+  shots.forEach((s, i) => {
+    if (!s.shooterId) return
     const key = `${s.shooterId}:${shotPeriod(s.gameTime)}`
-    const scale = scaleByPlayerPeriod[key]
-    if (scale == null || scale === 1) return s
-    return { ...s, xG: s.xG * scale }
+    if (!groups[key]) groups[key] = []
+    groups[key].push(i)
   })
+
+  const result = shots.map(s => ({
+    ...s,
+    xGConfidence: isMeasured(s) ? s.xGConfidence : MODELED_CONFIDENCE,
+  }))
+
+  for (const [key, indices] of Object.entries(groups)) {
+    const weights = indices.map(i => weightOf(shots[i]))
+    const apiTotal = apiPlayerPeriodXG[key]
+
+    if (apiTotal == null) {
+      indices.forEach((i, j) => { result[i].xG = weights[j] })
+      continue
+    }
+
+    const values = targetShares(indices.map(i => shots[i]), weights, apiTotal, isMeasured)
+    indices.forEach((i, j) => { result[i].xG = values[j] })
+  }
+
+  return result
+}
+
+// Target per-shot values summing to apiTotal: measured shots keep their value and modeled
+// shots split what is left by model weight. If the measured values alone exceed the total
+// (or there is nothing left to split), everything is scaled proportionally instead.
+function targetShares(groupShots, weights, apiTotal, isMeasured) {
+  const measured = groupShots.map(isMeasured)
+  const measuredSum = weights.reduce((sum, w, j) => sum + (measured[j] ? w : 0), 0)
+  const modeledWeight = weights.reduce((sum, w, j) => sum + (measured[j] ? 0 : w), 0)
+
+  if (modeledWeight > 0 && apiTotal > measuredSum) {
+    const left = apiTotal - measuredSum
+    return weights.map((w, j) => (measured[j] ? w : left * (w / modeledWeight)))
+  }
+  const totalWeight = measuredSum + modeledWeight
+  return weights.map(w => apiTotal * (w / totalWeight))
 }
 
 export function teamShortName(teamId) {

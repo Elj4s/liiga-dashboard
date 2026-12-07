@@ -9,7 +9,6 @@ import {
   enrichShotsWithXG,
   normalizeShotXGToAPI,
 } from '../utils/statsHelpers'
-import { estimateGameXG } from '../utils/xgModel'
 
 const API_BASE = import.meta.env.DEV ? '' : 'https://liiga.fi'
 const POLL_INTERVAL = 20000 // 20 seconds
@@ -17,7 +16,7 @@ const UPCOMING_CHECK_INTERVAL = 60000 // 60 seconds
 
 // --- localStorage persistence for per-shot xG ---
 // Bump version when the xG model changes to invalidate old caches
-const XG_CACHE_VERSION = 3
+const XG_CACHE_VERSION = 4
 function storageKey(year, gameId) {
   return `liiga-xg:v${XG_CACHE_VERSION}:${year}:${gameId}`
 }
@@ -177,7 +176,9 @@ export function useGameData() {
       // Try remote xG data (from Deno worker) first, then localStorage fallback
       const remoteXG = await loadRemoteXG(year, gameId)
       const savedXG = remoteXG || loadXGFromStorage(year, gameId)
-      let enrichedShots = applySavedXG(
+      // Raw per-shot xG (measured by snapshot diffing, null when unknown). Kept separate
+      // from the normalized display values so later polls can keep diffing against it.
+      const rawShots = applySavedXG(
         shots.map(s => ({ ...s, xG: null })),
         savedXG
       )
@@ -200,21 +201,14 @@ export function useGameData() {
       }
       setGameStatus(status)
 
-      // For completed games without saved xG, use the positional model
-      // to estimate per-shot xG (raw model values, no scaling to API totals)
-      const hasAnyXG = enrichedShots.some(s => s.xG != null)
-      if (status === 'ended' && !hasAnyXG && shots.length > 0) {
-        enrichedShots = estimateGameXG(shots)
-        saveXGToStorage(year, gameId, enrichedShots)
-      }
+      enrichedShotsRef.current = rawShots
 
-      // Normalize per-shot xG per period so totals match API expectedGoalsPlayer
+      // Split each player's API expectedGoalsPlayer (per period) over their shots.
+      // Shots without a measured value get a modeled share (positional model).
       const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
-      enrichedShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
+      const displayShots = normalizeShotXGToAPI(rawShots, playerPeriodXG)
 
-      enrichedShotsRef.current = enrichedShots
-
-      setData(processData(raw, enrichedShots, nameMap, gameId, year))
+      setData(processData(raw, displayShots, nameMap, gameId, year))
       setLastUpdated(new Date())
     } catch (err) {
       setError(err.message)
@@ -264,19 +258,19 @@ export function useGameData() {
         if (remoteXG) enrichedShots = applySavedXG(enrichedShots, remoteXG)
       }
 
-      // Normalize per-shot xG per period so totals match API expectedGoalsPlayer
-      const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
-      enrichedShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
-
-      // Update refs for next poll
+      // Update refs for next poll (raw values, not normalized)
       prevPlayerXGRef.current = currentPlayerXG
       prevShotsRef.current = shots
       enrichedShotsRef.current = enrichedShots
 
-      // Persist per-shot xG to localStorage
+      // Persist raw per-shot xG to localStorage
       saveXGToStorage(year, gameId, enrichedShots)
 
-      setData(processData(raw, enrichedShots, nameMap, gameId, year))
+      // Split each player's API expectedGoalsPlayer (per period) over their shots
+      const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
+      const displayShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
+
+      setData(processData(raw, displayShots, nameMap, gameId, year))
       setLastUpdated(new Date())
 
       // Auto-stop when game ends

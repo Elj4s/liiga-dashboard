@@ -96,20 +96,6 @@ export function distributeXGByPosition(shots, delta, rightTeam) {
   return result
 }
 
-// For completed games: estimate per-shot xG using the positional model directly.
-// The API's expectedGoalsPlayer field undercounts significantly vs what Liiga.fi displays,
-// so we use raw model estimates instead of scaling to unreliable API totals.
-// shots: full shot array with shotX, shotY, shooterId, shootingTeamId, eventType, rightTeam
-// Returns: enriched shots array with xG and xGConfidence fields
-export function estimateGameXG(shots) {
-  if (!shots.length) return shots
-
-  return shots.map(s => {
-    const xG = estimatePositionalXG(s, s.rightTeam)
-    return {
-      ...s,
-      xG,
-      xGConfidence: 0.3, // model estimate
-    }
-  })
-}
+// xGConfidence value for shots whose xG share comes from the positional model rather than
+// from snapshot diffing. Measured shots always have confidence 1/n > 0, so 0 is unambiguous.
+export const MODELED_CONFIDENCE = 0

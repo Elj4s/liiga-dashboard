@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { MODELED_CONFIDENCE } from '../utils/xgModel'
 
 // Liiga API shot coordinate space: X 0–1024, Y 0–514 (board-to-board).
 // Matches the native resolution of the Liiga.fi rink background image (1024×514 px).
@@ -288,6 +289,9 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
   const homeXG = homeVisible.reduce((sum, s) => sum + (s.xG || 0), 0)
   const awayXG = awayVisible.reduce((sum, s) => sum + (s.xG || 0), 0)
   const hasAnyXG = visibleShots.some(s => s.xG != null)
+  const xgShots = visibleShots.filter(s => s.xG != null)
+  const modeledCount = xgShots.filter(s => s.xGConfidence === MODELED_CONFIDENCE).length
+  const measuredCount = xgShots.length - modeledCount
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-6 mb-6 shadow-sm">
@@ -335,7 +339,7 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
                 <div className="mt-0.5">
                   <span className="text-teal-600 font-semibold">xG: {shot.xG.toFixed(2)}</span>
                   {shot.xGConfidence != null && (
-                    shot.xGConfidence <= 0.3 ? (
+                    shot.xGConfidence === MODELED_CONFIDENCE ? (
                       <span className="ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded bg-blue-100 text-blue-700">
                         Mallinnettu
                       </span>
@@ -345,7 +349,7 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
                         shot.xGConfidence >= 0.5 ? 'bg-yellow-100 text-yellow-700' :
                         'bg-red-100 text-red-700'
                       }`}>
-                        {Math.round(shot.xGConfidence * 100)}% varma
+                        Mitattu · {Math.round(shot.xGConfidence * 100)}% varma
                       </span>
                     )
                   )}
@@ -484,6 +488,28 @@ export default function ShotMap({ shots, homeTeamId, awayTeamId, homeName, awayN
         <span><span className="inline-block w-2.5 h-2.5 rounded-full bg-rose-500 mr-1 align-middle" />{awayName}</span>
         <span>● Maali &nbsp;○ Torjuttu &nbsp;× Ohi &nbsp;□ Blokattu</span>
       </div>
+
+      {/* xG source explanation */}
+      {hasAnyXG && (
+        <div className="mt-3 pt-3 border-t border-gray-100 text-xs text-gray-500 space-y-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>
+              <span className="text-[10px] font-medium px-1 py-0.5 rounded bg-green-100 text-green-700 mr-1">Mitattu</span>
+              {measuredCount} laukausta
+            </span>
+            <span>
+              <span className="text-[10px] font-medium px-1 py-0.5 rounded bg-blue-100 text-blue-700 mr-1">Mallinnettu</span>
+              {modeledCount} laukausta
+            </span>
+          </div>
+          <p className="text-gray-400 leading-snug">
+            <span className="font-medium text-gray-500">Mitattu</span>: xG laskettu ottelun aikana pelaajan xG:n muutoksesta.
+            Varmuus on 100 %, kun muutokseen liittyi yksi laukaus; jos laukauksia tuli samaan aikaan useampi, ne jakavat muutoksen.{' '}
+            <span className="font-medium text-gray-500">Mallinnettu</span>: arvio laukaisupaikan perusteella.
+            Pelaajan laukausten xG:n summa erässä vastaa aina Liigan ilmoittamaa xG:tä.
+          </p>
+        </div>
+      )}
     </div>
   )
 }
