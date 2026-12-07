@@ -294,6 +294,7 @@ function shotPeriod(gameTime) {
 // - Weight per shot: its measured xG (from snapshot diffing) if it has one, otherwise the
 //   positional model estimate. Shots without a measured value are marked as modeled
 //   (xGConfidence = MODELED_CONFIDENCE).
+// - A player's only shot in a period gets the API total with full confidence (1).
 // - Measured shots keep their value and modeled shots split what is left (see targetShares).
 // - Shots whose player has no API value for the period keep their own value / model estimate.
 //
@@ -325,6 +326,13 @@ export function normalizeShotXGToAPI(shots, apiPlayerPeriodXG) {
 
     if (apiTotal == null) {
       indices.forEach((i, j) => { result[i].xG = weights[j] })
+      continue
+    }
+
+    // Only shot of this player in this period: its xG is exactly the API total
+    if (indices.length === 1) {
+      result[indices[0]].xG = apiTotal
+      result[indices[0]].xGConfidence = 1
       continue
     }
 
