@@ -27,9 +27,18 @@ export interface Period {
   periodPlayerStats?: PeriodPlayerStat[];
 }
 
+/** Seconds of puck control in one period, cumulative while the period is played. */
+export interface PuckStat {
+  periodNumber: number;
+  homeTeamControlDuration?: number;
+  awayTeamControlDuration?: number;
+  contestedControlDuration?: number;
+}
+
 export interface StatsResponse {
   homeTeam?: Period[];
   awayTeam?: Period[];
+  puckStats?: PuckStat[];
 }
 
 // ---------------------------------------------------------------------------

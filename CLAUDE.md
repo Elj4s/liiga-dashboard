@@ -63,6 +63,8 @@ This algorithm runs identically in two places:
 1. **Cloudflare D1** (`game_xg` table) — per-game cumulative player xG (for diffing) + per-shot xG/confidence; `meta` holds today's schedule. Served at `GET {VITE_XG_API_URL}/xg/{season}/{gameId}` (15 s cache)
 2. **localStorage** (`liiga-xg:{year}:{gameId}`) — frontend fallback cache
 
+The worker also logs puck possession during games (`game_possession` table, served at `GET /possession/{season}/{gameId}`): the API only has running period totals, so the history can't be fetched afterwards. Collected for refitting the momentum chart (`src/utils/momentum.js`); the frontend doesn't use it yet.
+
 Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 min) refreshes remote data.
 
 ### Shotmap coordinate system

@@ -12,6 +12,22 @@ CREATE TABLE IF NOT EXISTS game_xg (
   PRIMARY KEY (season, game_id)
 );
 
+-- Puck possession log, one row per poll that brought new totals. home/away/contested =
+-- seconds of control so far in the period; game_time = game clock in seconds. The two come
+-- from different API responses, so each has the time (epoch s) its copy was fetched.
+CREATE TABLE IF NOT EXISTS game_possession (
+  season TEXT NOT NULL,
+  game_id INTEGER NOT NULL,
+  period INTEGER NOT NULL,
+  home REAL NOT NULL,
+  away REAL NOT NULL,
+  contested REAL NOT NULL,
+  sampled_at INTEGER NOT NULL,
+  game_time INTEGER,
+  clock_at INTEGER,
+  PRIMARY KEY (season, game_id, period, home, away, contested)
+) WITHOUT ROWID;
+
 -- Small key/value store (today's schedule).
 CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
