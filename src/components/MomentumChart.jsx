@@ -10,6 +10,8 @@ const ZERO = (PLOT_TOP + PLOT_BOTTOM) / 2
 const HALF = ZERO - PLOT_TOP
 const GAP = 9
 const TAG_H = 20
+const TAG_HOME = `M0,0H28L39,${TAG_H}H0Z`
+const TAG_AWAY = `M0,0H39L28,${TAG_H}H0Z`
 const ICON = 20
 const LOGO = 132
 
@@ -153,19 +155,14 @@ export default function MomentumChart({ shots, game, nameMap }) {
                     {inPanel.map((pp, i) => {
                       const x = panel.xOf(pp.start), w = panel.xOf(pp.end) - x
                       const tagY = pp.side > 0 ? PLOT_TOP - TAG_H : PLOT_BOTTOM
-                      const cut = Math.min(6, w / 2)
                       return (
                         <g key={i}>
                           <rect x={x} y={pp.side > 0 ? PLOT_TOP : ZERO} width={w} height={HALF} fill={PP_BG} />
-                          <path
-                            d={pp.side > 0
-                              ? `M${x},${tagY}h${w - cut}l${cut},${cut}v${TAG_H - cut}h${-w}z`
-                              : `M${x},${tagY}h${w}v${TAG_H - cut}l${-cut},${cut}h${cut - w}z`}
-                            fill={SIDES[pp.side].tag}
-                          />
-                          {/* Short power plays show only the part of the label that fits */}
+                          {/* Fixed-size label clipped to the power play, continued as a thin strip */}
                           <svg x={x} y={tagY} width={w} height={TAG_H}>
-                            <text x={Math.max(w / 2 - 1, 14)} y={15.5} textAnchor="middle" fontSize={15} fontWeight={800} fill="white">YV</text>
+                            <path d={pp.side > 0 ? TAG_HOME : TAG_AWAY} fill={SIDES[pp.side].tag} />
+                            <rect y={pp.side > 0 ? TAG_H - 3 : 0} width={w} height={3} fill={SIDES[pp.side].tag} />
+                            <text x={14} y={15.5} textAnchor="middle" fontSize={15} fontWeight={800} fill="white">YV</text>
                           </svg>
                         </g>
                       )
