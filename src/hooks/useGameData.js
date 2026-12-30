@@ -94,7 +94,7 @@ function enrichWithNames(players, nameMap) {
   return players.map((p) => ({ ...p, name: nameMap[p.playerId] || null }))
 }
 
-function processData(raw, shots, nameMap, gameId, year) {
+function processData(raw, shots, nameMap, gameId, year, game) {
   const homePeriods = raw.homeTeam || []
   const awayPeriods = raw.awayTeam || []
   return {
@@ -115,6 +115,7 @@ function processData(raw, shots, nameMap, gameId, year) {
     nameMap,
     gameId,
     year,
+    game,
   }
 }
 
@@ -208,7 +209,7 @@ export function useGameData() {
       const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
       const displayShots = normalizeShotXGToAPI(rawShots, playerPeriodXG)
 
-      setData(processData(raw, displayShots, nameMap, gameId, year))
+      setData(processData(raw, displayShots, nameMap, gameId, year, gameData?.game ?? null))
       setLastUpdated(new Date())
     } catch (err) {
       setError(err.message)
@@ -270,7 +271,7 @@ export function useGameData() {
       const playerPeriodXG = buildPlayerPeriodXGMap(homePeriods, awayPeriods)
       const displayShots = normalizeShotXGToAPI(enrichedShots, playerPeriodXG)
 
-      setData(processData(raw, displayShots, nameMap, gameId, year))
+      setData(processData(raw, displayShots, nameMap, gameId, year, gameData?.game ?? null))
       setLastUpdated(new Date())
 
       // Auto-stop when game ends

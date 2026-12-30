@@ -5,6 +5,7 @@ import AdvancedMetrics from './AdvancedMetrics'
 import GoalieStats from './GoalieStats'
 import PowerPlayStats from './PowerPlayStats'
 import ShotMap from './ShotMap'
+import MomentumChart from './MomentumChart'
 import { teamShortName } from '../utils/statsHelpers'
 
 export default function GameDashboard({ data, isLive, lastUpdated, gameStatus }) {
@@ -43,6 +44,9 @@ export default function GameDashboard({ data, isLive, lastUpdated, gameStatus })
       )}
 
       <div className="space-y-0">
+        {data.shots?.length > 0 && data.game && (
+          <MomentumChart shots={data.shots} game={data.game} nameMap={data.nameMap} />
+        )}
         <PeriodBreakdown home={data.home} away={data.away} />
         {data.shots?.length > 0 && homeTeamId && awayTeamId && (
           <ShotMap
