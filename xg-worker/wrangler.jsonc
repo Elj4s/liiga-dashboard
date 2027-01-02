@@ -7,7 +7,9 @@
   "triggers": {
     // Every minute during game hours, Sept–May (UTC: 9–22 ≈ 11/12–00/01 Finnish time).
     // Runs on days without games exit after one D1 read.
-    "crons": ["* 9-22 * 1-5,9-12 *"]
+    // Two triggers on the same schedule, because the CPU limit is per run: the first runs xG,
+    // the second possession. The "*/1" spelling tells them apart (POSSESSION_CRON in index.ts).
+    "crons": ["* 9-22 * 1-5,9-12 *", "*/1 9-22 * 1-5,9-12 *"]
   },
   "d1_databases": [
     {

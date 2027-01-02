@@ -38,7 +38,6 @@ export interface PuckStat {
 export interface StatsResponse {
   homeTeam?: Period[];
   awayTeam?: Period[];
-  puckStats?: PuckStat[];
 }
 
 // ---------------------------------------------------------------------------

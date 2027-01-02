@@ -56,14 +56,14 @@ The Liiga API provides cumulative `expectedGoalsPlayer` per player per period, b
 
 This algorithm runs identically in two places:
 - **Frontend** (`statsHelpers.js` → `enrichShotsWithXG()`) — during live polling
-- **Cloudflare worker** (`xg-worker/src/xg.ts`, driven by `xg-worker/src/index.ts`) — every minute during games
+- **Cloudflare worker** (`xg-worker/src/xg.ts`, driven by `xg-worker/src/index.ts`) — two game updates per minute, live games taking turns
 
 ### xG storage (three layers)
 
 1. **Cloudflare D1** (`game_xg` table) — per-game cumulative player xG (for diffing) + per-shot xG/confidence; `meta` holds today's schedule. Served at `GET {VITE_XG_API_URL}/xg/{season}/{gameId}` (15 s cache)
 2. **localStorage** (`liiga-xg:{year}:{gameId}`) — frontend fallback cache
 
-The worker also logs puck possession during games (`game_possession` table, served at `GET /possession/{season}/{gameId}`): the API only has running period totals, so the history can't be fetched afterwards. Collected for refitting the momentum chart (`src/utils/momentum.js`); the frontend doesn't use it yet.
+The worker also logs puck possession every ~30 s during games (`game_possession` table, served at `GET /possession/{season}/{gameId}`): the API only has running period totals, so the history can't be fetched afterwards. Collected for refitting the momentum chart (`src/utils/momentum.js`); the frontend doesn't use it yet.
 
 Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 min) refreshes remote data.
 
@@ -89,7 +89,7 @@ Frontend loads remote xG first, falls back to localStorage. Every 6 polls (~2 mi
 ### Deployment
 
 - **Frontend:** GitHub Pages via `.github/workflows/deploy.yml` (Pages source: GitHub Actions). Base path: `/liiga-dashboard/`
-- **xG worker:** Cloudflare Workers Free plan, `wrangler deploy` from `xg-worker/`. Cron every minute during game hours, Sept–May (`* 9-22 * 1-5,9-12 *` UTC); exits after one D1 read unless a game is live, then polls up to 3×/min within a 45-subrequest budget. Frontend gets the worker URL from the `XG_API_URL` repo variable (→ `VITE_XG_API_URL` at build).
+- **xG worker:** Cloudflare Workers Free plan, `wrangler deploy` from `xg-worker/`. Two crons every minute during game hours, Sept–May (UTC): `* 9-22 …` runs xG and keeps the schedule, `*/1 9-22 …` logs possession. Both exit after one D1 read unless a game is live. The tight limit is 10 ms CPU per run (separate for each cron): large responses cost CPU even unparsed, and overruns get killed once they continue, so check `cpuTime` with `wrangler tail liiga-xg --format json` using 8 live games after changes. New cron triggers take a few minutes to start. Frontend gets the worker URL from the `XG_API_URL` repo variable (→ `VITE_XG_API_URL` at build).
 - **Season naming:** Liiga names seasons by end year (Sept 2026 → `2027`); both frontend and worker derive it from the date.
 - **Liiga API quirks:** `/api/v2/games/{season}/{id}` nests `started`/`ended` under `game`. `week=` numbers skip break weeks, so they can't be computed from the date (worker binary-searches them). The full-season games list is ~2.4 MB — avoid it in the worker (Free plan CPU limit).
 
